@@ -1,10 +1,18 @@
 /** @vitest-environment jsdom */
 import {forEachDiagnostic} from '@codemirror/lint';
-import {afterEach,describe,expect,it} from 'vitest';
+import {completionStatus,currentCompletions,startCompletion} from '@codemirror/autocomplete';
+import {activateHover,runScopeHandlers} from '@codemirror/view';
+import {analyzeLocalSource,createLocalAuthoringLookup} from 'reactive-md/authoring';
+import {afterEach,beforeAll,describe,expect,it,vi} from 'vitest';
 import {CodeEditorController,type ControllerOptions} from '../src/codemirror/controller';
 import type {EditorTransaction} from '../src/codemirror/types';
 
 const controllers:CodeEditorController[]=[];
+
+beforeAll(()=>{
+  Range.prototype.getClientRects=()=>[] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect=()=>new DOMRect();
+});
 
 function create(value:string,overrides:Partial<ControllerOptions>={}){
   const parent=document.createElement('div');
@@ -24,7 +32,110 @@ afterEach(()=>{
   document.body.replaceChildren();
 });
 
+function typeAtEnd(controller:CodeEditorController, text:string){
+  const from=controller.view.state.doc.length;
+  controller.view.dispatch({changes:{from,insert:text},selection:{anchor:from+text.length},userEvent:'input.type'});
+}
+
+function key(controller:CodeEditorController, value:string){
+  return runScopeHandlers(controller.view,new KeyboardEvent('keydown',{key:value}),'editor');
+}
+
 describe('CodeEditorController',()=>{
+  it('suggests a component while typing and accepts it with Tab as one undo step',async()=>{
+    const {controller,transactions}=create('# Chart\r\n\r\n');
+    typeAtEnd(controller,'pl');
+    await vi.waitFor(()=>expect(currentCompletions(controller.view.state).map(item=>item.label)).toEqual(['plot']));
+
+    expect(key(controller,'Tab')).toBe(true);
+    const template=createLocalAuthoringLookup().tag('plot')!.insertText.replaceAll('\n','\r\n');
+    expect(controller.source).toBe('# Chart\r\n\r\n'+template);
+    expect(transactions.at(-1)?.changes).toEqual([{from:11,to:13,insert:template}]);
+    controller.undo();
+    expect(controller.source).toBe('# Chart\r\n\r\npl');
+  });
+
+  it('accepts a unique tag immediately and continues with attribute suggestions',async()=>{
+    const {controller}=create('');
+    typeAtEnd(controller,'<pl');
+    expect(key(controller,'Tab')).toBe(true);
+    expect(controller.source).toBe('<plot');
+
+    typeAtEnd(controller,' x');
+    await vi.waitFor(()=>expect(currentCompletions(controller.view.state).map(item=>item.label)).toEqual(['x-label']));
+    key(controller,'Tab');
+    expect(controller.source).toBe('<plot x-label');
+  });
+
+  it('groups required attribute suggestions first and accepts the first with Tab',async()=>{
+    const {controller}=create('<progress');
+    typeAtEnd(controller,' ');
+    await vi.waitFor(()=>expect(completionStatus(controller.view.state)).toBe('active'));
+
+    const [first,...rest]=currentCompletions(controller.view.state);
+    expect(first).toMatchObject({label:'label',section:{name:'Required attributes'}});
+    expect(rest.find(item=>item.label==='value')).toMatchObject({section:{name:'Required attributes'}});
+    expect(rest.find(item=>item.label==='max')).toMatchObject({section:{name:'Optional attributes'}});
+    key(controller,'Tab');
+    expect(controller.source).toBe('<progress label');
+  });
+
+  it.each(['```\n','<!--\n','Some prose '])('keeps component shorthand inactive after %j',async prefix=>{
+    const {controller}=create(prefix);
+    typeAtEnd(controller,'pl');
+    await vi.waitFor(()=>expect(completionStatus(controller.view.state)).toBeNull());
+    expect(currentCompletions(controller.view.state)).toEqual([]);
+    key(controller,'Tab');
+    expect(controller.source).not.toContain('<plot');
+  });
+
+  it('keeps Enter as a Markdown newline even when a suggestion is visible',async()=>{
+    const {controller}=create('');
+    typeAtEnd(controller,'pl');
+    await vi.waitFor(()=>expect(completionStatus(controller.view.state)).toBe('active'));
+    key(controller,'Enter');
+    expect(controller.source).toBe('pl\n');
+  });
+
+  it('keeps the remainder of a tag when accepting at an existing suffix',async()=>{
+    const {controller}=create('<plot>');
+    controller.view.dispatch({selection:{anchor:3}});
+    startCompletion(controller.view);
+    await vi.waitFor(()=>expect(completionStatus(controller.view.state)).toBe('active'));
+    key(controller,'Tab');
+    expect(controller.source).toBe('<plot>');
+    expect(controller.selection()).toEqual({start:5,end:5});
+  });
+
+  it('shows localized schema help for a real tag and closes it when its source changes',async()=>{
+    const source='`<plot>`\r\n\r\n<plot>\r\n$$ y=x^2 $$\r\n</plot>';
+    const {controller}=create(source,{locale:'zh',readOnly:true});
+    controller.setAnalysis(analyzeLocalSource(source),source);
+    activateHover(controller.view,3,1);
+    expect(document.querySelector('.rmd-component-hover')).toBeNull();
+    activateHover(controller.view,11,1);
+    await vi.waitFor(()=>expect(document.querySelector('.rmd-component-hover')?.textContent ?? '').toContain('函数曲线'));
+    const help=document.querySelector('.rmd-component-hover')!;
+    expect(help.textContent).toContain('x-label');
+    expect(help.textContent).toContain('200');
+    expect([...help.querySelectorAll('h4')].map(heading=>heading.textContent)).toEqual(['可选属性']);
+    controller.setExternal('ordinary text');
+    expect(document.querySelector('.rmd-component-hover')).toBeNull();
+  });
+
+  it('lists required and optional properties in separate hover groups',async()=>{
+    const source='<progress label="Build" value="50" />';
+    const {controller}=create(source);
+    controller.setAnalysis(analyzeLocalSource(source),source);
+    activateHover(controller.view,2,1);
+    await vi.waitFor(()=>expect(document.querySelector('.rmd-component-hover')).not.toBeNull());
+
+    const groups=[...document.querySelectorAll('.rmd-component-hover section')];
+    expect(groups.map(group=>group.querySelector('h4')?.textContent)).toEqual(['Required attributes','Optional attributes']);
+    expect([...groups[0].querySelectorAll('dt')].map(term=>term.textContent)).toEqual(['label','value']);
+    expect([...groups[1].querySelectorAll('dt')].map(term=>term.textContent)).toContain('max');
+  });
+
   it('applies an edit and reports the raw-source change',()=>{
     const {controller,transactions}=create('hello');
     controller.edit({value:'**hello**',selection:{start:2,end:7}});

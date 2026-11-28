@@ -45,7 +45,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   }),[]);
   const config=():ControllerOptions=>({value:latest.current.value,readOnly:latest.current.readOnly??false,disabled:latest.current.disabled??false,
     label:latest.current.ariaLabel??EDITOR_CHROME_COPY[latest.current.locale??'en'].sourceLabel,locale:latest.current.locale??'en',
-    placeholder:latest.current.placeholder,id,
+    placeholder:latest.current.placeholder,id,authoring,compileOptions:latest.current.compileOptions,authoringOptionsKey:optionsKey,
     onChange(next,transaction){
       sourceRef.current=next;setSource(next);
       let delta=0;
@@ -104,7 +104,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   useEffect(()=>{scheduler.current?.schedule(source,latest.current.compileOptions);},[source]);
   const envelope=props.analysis===undefined?workerAnalysis:props.analysis;
   const analysis=authoring&&envelope?.source===source&&envelope.optionsKey===optionsKey?envelope.analysis:EMPTY;
-  useEffect(()=>{controller.current?.setAnalysis(analysis,source,props.diagnostics);},[analysis,source,props.diagnostics,props.documentKey]);
+  useEffect(()=>{controller.current?.setAnalysis(analysis,source,props.diagnostics);},[analysis,source,props.diagnostics,props.documentKey,optionsKey,authoring]);
   const applyEdit=(edit:EditorEdit)=>controller.current?.edit(edit);
   const locate=(selection:EditorSelection)=>controller.current?.focus(selection);
   useImperativeHandle(ref,()=>({

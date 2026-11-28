@@ -6,17 +6,20 @@ import {sourceHighlightStyle} from './highlighting';
 import {markdown} from '@codemirror/lang-markdown';
 import {searchKeymap} from '@codemirror/search';
 import {lintGutter,setDiagnostics,setDiagnosticsEffect} from '@codemirror/lint';
-import type {AuthorAnalysis,Diagnostic} from 'reactive-md';
+import {closeCompletion} from '@codemirror/autocomplete';
+import type {AuthorAnalysis,Diagnostic,LocalCompileOptions} from 'reactive-md';
 import type {EditorSurface} from '../contracts/surface';
-import type {EditorEdit,EditorSelection as SourceSelection} from '../contracts/types';
+import type {EditorEdit,EditorLocale,EditorSelection as SourceSelection} from '../contracts/types';
 import {SourceCoordinates,type SourceChange} from './source-coordinates';
+import {createSourceAssistance} from './source-assistance';
 import type {EditorTransaction} from './types';
 
 const rawSource=StateEffect.define<string>();
 const analysisChanged=StateEffect.define<null>();
 const programmatic=Annotation.define<boolean>();
 export interface ControllerOptions {
-  value:string;readOnly:boolean;disabled:boolean;label:string;locale:string;placeholder?:string;id?:string;
+  value:string;readOnly:boolean;disabled:boolean;label:string;locale:EditorLocale;placeholder?:string;id?:string;
+  authoring?:boolean;compileOptions?:LocalCompileOptions;authoringOptionsKey?:string;
   onChange(value:string,transaction:EditorTransaction):void;
   onUpdate():void;
 }
@@ -51,6 +54,7 @@ export class CodeEditorController {
   private pendingAnalysis:{value:AuthorAnalysis|null;source:string;diagnostics:readonly Diagnostic[]}|null=null;
   private analysisTimer:ReturnType<typeof setTimeout>|null=null;
   private readonly coordinates:StateField<SourceCoordinates>;
+  private assistance:ReturnType<typeof createSourceAssistance>|null;
   constructor(parent:HTMLElement,options:ControllerOptions){
     this.options=options;this.seed=new SourceCoordinates(options.value);
     this.coordinates=StateField.define<SourceCoordinates>({
@@ -70,6 +74,7 @@ export class CodeEditorController {
         return new SourceCoordinates(previous.apply(changes).source,previous.preferredLineBreak);
       },
     });
+    this.assistance=this.createAssistance();
     const controller=this;
     const visibleAnalysis=ViewPlugin.fromClass(class{
       decorations:DecorationSet;
@@ -100,12 +105,15 @@ export class CodeEditorController {
       }),
       EditorState.transactionExtender.of(tr=>tr.docChanged?{effects:setDiagnosticsEffect.of([])}:null),
       keymap.of([{key:'Mod-Shift-z',run:redo,preventDefault:true},
+        {key:'Mod-k Mod-i',run:view=>this.assistance?.showHelp(view)??false},
         {key:'Escape',run:view=>{
+          if(this.assistance?.dismissHelp(view))return true;
           if(view.dom.querySelector('.cm-search')||!view.dom.closest('.reactive-md-editor')?.querySelector('.editor-toolbar [tabindex="0"]:not(:disabled)'))return false;
           this.escapeTab=true;return true;
         }},
         {key:'Tab',run:view=>{
-          if(!this.escapeTab)return false;this.escapeTab=false;view.setTabFocusMode(false);
+          if(!this.escapeTab)return !this.composing&&(this.assistance?.accept(view)??false);
+          this.escapeTab=false;view.setTabFocusMode(false);
           const target=view.dom.closest('.reactive-md-editor')?.querySelector<HTMLButtonElement>('.editor-toolbar [tabindex="0"]:not(:disabled)');
           if(!target)return false;target.focus({preventScroll:true});return true;
         }},indentWithTab,...defaultKeymap,...historyKeymap,...searchKeymap]),
@@ -152,8 +160,17 @@ export class CodeEditorController {
     EditorState.readOnly.of(this.options.readOnly||this.options.disabled),
     EditorView.editable.of(!this.options.readOnly&&!this.options.disabled),
     placeholder(this.options.placeholder??''),
+    this.assistance?.extension??[],
     EditorView.contentAttributes.of({id:this.options.id??'','aria-label':this.options.label,'aria-multiline':'true','aria-readonly':String(this.options.readOnly),'aria-disabled':String(this.options.disabled),role:'textbox',tabindex:this.options.disabled?'-1':'0',lang:this.options.locale==='zh'?'zh-CN':'en',spellcheck:'false'}),
   ];}
+  private createAssistance(){
+    if(this.options.authoring===false)return null;
+    return createSourceAssistance({
+      locale:this.options.locale,compileOptions:this.options.compileOptions,
+      coordinates:state=>state.field(this.coordinates),
+      analysis:source=>this.analysis?.source===source?this.analysis.value:undefined,
+    });
+  }
   get model(){return this.view.state.field(this.coordinates);}
   get source(){return this.model.source;}
   get canUndo(){return undoDepth(this.view.state)>0;}
@@ -177,8 +194,20 @@ export class CodeEditorController {
     return{start:model.toSource(range.from),end:model.toSource(range.to)};
   }
   setOptions(options:ControllerOptions){
-    const changed=this.options.readOnly!==options.readOnly||this.options.disabled!==options.disabled||this.options.label!==options.label||this.options.locale!==options.locale||this.options.placeholder!==options.placeholder||this.options.id!==options.id;
-    this.options=options;if(changed&&!this.disposed)this.view.dispatch({effects:this.configuration.reconfigure(this.config())});
+    const authoringChanged=this.options.authoring!==options.authoring||this.options.authoringOptionsKey!==options.authoringOptionsKey||
+      (options.authoringOptionsKey===undefined&&this.options.compileOptions!==options.compileOptions);
+    const assistanceChanged=authoringChanged||this.options.locale!==options.locale;
+    const changed=assistanceChanged||this.options.readOnly!==options.readOnly||this.options.disabled!==options.disabled||this.options.label!==options.label||this.options.placeholder!==options.placeholder||this.options.id!==options.id;
+    const locked=options.readOnly||options.disabled;
+    this.options=options;
+    if(!changed||this.disposed)return;
+    if(assistanceChanged||locked)closeCompletion(this.view);
+    if(assistanceChanged){
+      this.assistance?.dismissHelp(this.view);
+      this.assistance=this.createAssistance();
+    }
+    if(authoringChanged){this.analysis=null;this.pendingAnalysis=null;}
+    this.view.dispatch({effects:[this.configuration.reconfigure(this.config()),...(authoringChanged?[analysisChanged.of(null)]:[])]});
   }
   setExternal(value:string,reset=false){
     if(this.disposed)return;

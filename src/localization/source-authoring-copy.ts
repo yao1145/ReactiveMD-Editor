@@ -11,6 +11,10 @@ interface AuthoringCopy {
   completionLabel: string;
   completionEmpty: string;
   completionCount: (count: number) => string;
+  requiredAttributes: string;
+  optionalAttributes: string;
+  dynamicAttribute: string;
+  attributeDefault: (value: string) => string;
   kinds: Record<AuthorCompletion['kind'], string>;
   bindingsLabel: string;
   noBindings: string;
@@ -49,6 +53,10 @@ const ENGLISH: AuthoringCopy = {
   completionLabel: 'Source suggestions',
   completionEmpty: 'No suggestions at this position.',
   completionCount: (count) => `${count} suggestion${count === 1 ? '' : 's'}`,
+  requiredAttributes: 'Required attributes',
+  optionalAttributes: 'Optional attributes',
+  dynamicAttribute: 'accepts expressions',
+  attributeDefault: (value) => `default ${value}`,
   kinds: { tag: 'Tag', attribute: 'Attribute', binding: 'Binding', value: 'Value' },
   bindingsLabel: 'Bindings',
   noBindings: 'No bindings in this source.',
@@ -77,6 +85,7 @@ const ENGLISH: AuthoringCopy = {
     string: 'Text',
     number: 'Number',
     boolean: 'Boolean',
+    enum: 'Choice',
     array: 'List',
     'number-array': 'Number list',
     null: 'Null',
@@ -94,6 +103,10 @@ const CHINESE: AuthoringCopy = {
   completionLabel: '源码补全建议',
   completionEmpty: '当前位置没有补全建议。',
   completionCount: (count) => `${count} 条建议`,
+  requiredAttributes: '必写属性',
+  optionalAttributes: '可选属性',
+  dynamicAttribute: '支持表达式',
+  attributeDefault: (value) => `默认 ${value}`,
   kinds: { tag: '标签', attribute: '属性', binding: '绑定', value: '值' },
   bindingsLabel: '绑定',
   noBindings: '源码中没有绑定。',
@@ -122,6 +135,7 @@ const CHINESE: AuthoringCopy = {
     string: '文本',
     number: '数字',
     boolean: '布尔值',
+    enum: '选项',
     array: '列表',
     'number-array': '数字列表',
     null: '空值',

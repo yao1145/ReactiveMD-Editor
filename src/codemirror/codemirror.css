@@ -1,3 +1,5 @@
+@import './source-assistance.css';
+
 .rmd-cm6 .rmd-cm6-host { width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .rmd-cm6 .cm-editor { height: 100%; font-size: var(--text-sm, 14px); }
 .rmd-cm6 .cm-scroller { overscroll-behavior: contain; }

@@ -48,6 +48,11 @@ export function Editor({ value, onChange }: { value: string; onChange(value: str
 传入 `preview` 即可在源码旁渲染文档。工具栏和写作面板与预览使用相同的
 `compileOptions`，因此分析、补全和插入行为保持一致。
 
+在独立一行输入 `pl`，按 Tab 插入 `<plot>` 模板。输入 `<pl` 则只补齐标签名。
+标签内的建议来自组块定义。Ctrl+Space 可主动打开建议，用方向键选择，按 Tab 确认。
+鼠标悬停在组块名上可查看属性、类型和默认值。光标在组块名上时，依次按 Ctrl+K、
+Ctrl+I 也能打开同一提示（macOS 使用 Command）。
+
 工具栏的「导出」通过 `onExport` 打开宿主的格式选择，可以在其中提供 PDF。
 默认与精简模式由宿主设置。切换时同步更新编辑器和预览的 `compileOptions`，
 让组件目录、分析、渲染和导出使用同一份配置。

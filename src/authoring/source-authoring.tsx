@@ -189,13 +189,6 @@ export function AuthoringPanel({
         return;
       }
       const key = event.key;
-      const modifier = event.ctrlKey || event.metaKey;
-      if (modifier && !event.altKey && (key === ' ' || key === 'Spacebar')) {
-        event.preventDefault();
-        event.stopPropagation();
-        openCompletions();
-        return;
-      }
       if (!completionOpenRef.current) return;
       if (key === 'ArrowDown' || key === 'ArrowUp') {
         event.preventDefault();
@@ -223,7 +216,7 @@ export function AuthoringPanel({
       }
     };
     return inputSurface.listenKeyDown(handleKeyDown);
-  }, [applyCompletion, disabled, inputSurface, openCompletions]);
+  }, [applyCompletion, disabled, inputSurface]);
 
   useEffect(() => {
     if (!completionOpen) return;
