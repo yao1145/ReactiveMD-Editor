@@ -108,7 +108,14 @@ export function createSourceAssistance(options: AssistanceOptions) {
   const requiredAttributes: CompletionSection = {name: copy.requiredAttributes, rank: 0};
   const optionalAttributes: CompletionSection = {name: copy.optionalAttributes, rank: 1};
   let lookup: ReturnType<typeof createLocalAuthoringLookup> | undefined;
-  const components = () => lookup ??= createLocalAuthoringLookup(compileOptions, locale);
+  let currentTheme: string | undefined;
+  const components = (theme?: string) => {
+    if (!lookup || theme !== currentTheme) {
+      lookup = createLocalAuthoringLookup(compileOptions, locale, theme);
+      currentTheme = theme;
+    }
+    return lookup;
+  };
 
   function suggestions(state: EditorState, pos: number, explicit: boolean): CompletionResult | null {
     if (state.readOnly || state.selection.ranges.length !== 1 || !state.selection.main.empty) return null;
@@ -173,11 +180,12 @@ export function createSourceAssistance(options: AssistanceOptions) {
   function tagAt(state: EditorState, pos: number, side: -1 | 1) {
     const model = coordinates(state);
     const offset = model.toSource(pos);
-    const token = analysis(model.source)?.tokens.find(({kind, range}) => kind === 'tag'
+    const current = analysis(model.source);
+    const token = current?.tokens.find(({kind, range}) => kind === 'tag'
       && (range.start < offset || (range.start === offset && side > 0))
       && (offset < range.end || (offset === range.end && side < 0)));
     if (!token) return null;
-    const tag = components().tag(model.source.slice(token.range.start, token.range.end).toLowerCase());
+    const tag = components(current?.theme).tag(model.source.slice(token.range.start, token.range.end).toLowerCase());
     return tag ? {tag, pos: model.toView(token.range.start), end: model.toView(token.range.end)} : null;
   }
 

@@ -3,6 +3,7 @@ import {forEachDiagnostic} from '@codemirror/lint';
 import {completionStatus,currentCompletions,startCompletion} from '@codemirror/autocomplete';
 import {activateHover,runScopeHandlers} from '@codemirror/view';
 import {analyzeLocalSource,createLocalAuthoringLookup} from 'reactive-md/authoring';
+import {createLocalConfig,defineLocalTheme} from 'reactive-md/sdk';
 import {afterEach,beforeAll,describe,expect,it,vi} from 'vitest';
 import {CodeEditorController,type ControllerOptions} from '../src/codemirror/controller';
 import type {EditorTransaction} from '../src/codemirror/types';
@@ -134,6 +135,17 @@ describe('CodeEditorController',()=>{
     expect(groups.map(group=>group.querySelector('h4')?.textContent)).toEqual(['Required attributes','Optional attributes']);
     expect([...groups[0].querySelectorAll('dt')].map(term=>term.textContent)).toEqual(['label','value']);
     expect([...groups[1].querySelectorAll('dt')].map(term=>term.textContent)).toContain('max');
+  });
+
+  it('shows the selected theme’s font aliases in text hover',async()=>{
+    const theme=defineLocalTheme({id:'tests/paper',name:'paper',version:'1.0.0',css:[],fonts:{display:'Georgia'}});
+    const compileOptions={config:createLocalConfig({themes:[theme],fonts:{brand:'Arial'}})};
+    const source='<theme name="paper">\n\n<text font="display">Note</text>';
+    const {controller}=create(source,{compileOptions});
+    controller.setAnalysis(analyzeLocalSource(source,compileOptions),source);
+    activateHover(controller.view,source.indexOf('<text')+2,1);
+    const help=()=>document.querySelector('.rmd-component-hover');
+    await vi.waitFor(()=>expect(help()?.textContent).toContain('sans | serif | mono | brand | display'));
   });
 
   it('applies an edit and reports the raw-source change',()=>{
