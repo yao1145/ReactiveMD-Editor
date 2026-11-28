@@ -1,10 +1,14 @@
-.rmd-cm6 .cm-tooltip:is(.rmd-source-completions, .cm-tooltip-hover:has(.rmd-component-hover)) {
+.rmd-cm6 .cm-tooltip:is(.rmd-source-completions, .cm-tooltip-lint, :has(> .rmd-component-hover, > .cm-tooltip-lint)) {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--overlay-shadow, 0 12px 32px light-dark(rgb(17 17 17 / 18%), rgb(0 0 0 / 55%)));
   overflow: hidden;
+}
+
+.rmd-cm6 .cm-tooltip-hover > .cm-tooltip-section + .cm-tooltip-section {
+  border-block-start: 1px solid var(--line);
 }
 
 .rmd-cm6 .cm-tooltip.cm-tooltip-autocomplete.rmd-source-completions > ul {
@@ -147,6 +151,53 @@
   line-height: var(--leading-normal);
 }
 
+.rmd-cm6 .rmd-diagnostic-severity { display: none; }
+
+.rmd-cm6 .cm-tooltip-lint {
+  width: max-content;
+  max-width: min(25rem, calc(100vw - 32px));
+  max-height: min(16rem, 45dvh);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.rmd-cm6 .cm-tooltip-lint > .cm-diagnostic {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+.rmd-cm6 .cm-tooltip-lint > .cm-diagnostic + .cm-diagnostic {
+  border-block-start: 1px solid var(--line);
+}
+
+.rmd-cm6 .cm-tooltip-lint .cm-diagnosticText {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.rmd-cm6 .cm-tooltip-lint .cm-diagnostic-error { --diagnostic-tone: var(--danger); }
+.rmd-cm6 .cm-tooltip-lint .cm-diagnostic-warning { --diagnostic-tone: var(--warning); }
+
+.rmd-cm6 .cm-tooltip-lint .rmd-diagnostic-severity {
+  display: block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--diagnostic-tone) 10%, var(--surface));
+  color: var(--diagnostic-tone);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-normal);
+}
+
 @media (pointer: coarse) {
   .rmd-cm6 .cm-tooltip.cm-tooltip-autocomplete.rmd-source-completions > ul > li { min-height: var(--control-height-lg); }
 }
@@ -160,8 +211,14 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+
+  .rmd-cm6 .cm-tooltip-lint .rmd-diagnostic-severity {
+    color: CanvasText;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
 }
 
 @media print {
-  .rmd-cm6 .cm-tooltip:is(.rmd-source-completions, .cm-tooltip-hover:has(.rmd-component-hover)) { display: none; }
+  .rmd-cm6 .cm-tooltip:is(.rmd-source-completions, .cm-tooltip-lint, :has(> .rmd-component-hover, > .cm-tooltip-lint)) { display: none; }
 }

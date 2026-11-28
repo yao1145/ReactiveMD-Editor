@@ -10,6 +10,7 @@ import {closeCompletion} from '@codemirror/autocomplete';
 import type {AuthorAnalysis,Diagnostic,LocalCompileOptions} from 'reactive-md';
 import type {EditorSurface} from '../contracts/surface';
 import type {EditorEdit,EditorLocale,EditorSelection as SourceSelection} from '../contracts/types';
+import {AUTHORING_COPY} from '../localization/source-authoring-copy';
 import {SourceCoordinates,type SourceChange} from './source-coordinates';
 import {createSourceAssistance} from './source-assistance';
 import type {EditorTransaction} from './types';
@@ -294,6 +295,17 @@ export class CodeEditorController {
       to: model.toView(diagnostic.range.end),
       severity: diagnostic.severity,
       message: diagnostic.message,
+      renderMessage: (view:EditorView) => {
+        const document = view.dom.ownerDocument;
+        const severity = document.createElement('span');
+        severity.className = 'rmd-diagnostic-severity';
+        severity.textContent = AUTHORING_COPY[this.options.locale].diagnosticSeverity[diagnostic.severity];
+        const message = document.createElement('span');
+        message.textContent = diagnostic.message;
+        const content = document.createDocumentFragment();
+        content.append(severity, message);
+        return content;
+      },
     })) : [];
     this.view.dispatch({effects:analysisChanged.of(null)});
     this.view.dispatch(setDiagnostics(this.view.state,lint));

@@ -167,8 +167,8 @@ describe('CodeEditorController',()=>{
     expect(transactions).toHaveLength(0);
   });
 
-  it('preserves engine error and warning severity in CodeMirror',()=>{
-    const {controller}=create('alpha beta');
+  it('preserves engine diagnostics and shows localized severity on hover',async()=>{
+    const {controller}=create('alpha beta',{locale:'zh'});
     controller.setAnalysis(null,'alpha beta',[
       {code:'local.parse.unclosed',message:'Unclosed block',severity:'error',range:{start:0,end:5},line:1,column:1},
       {code:'local.parse.spacing',message:'Spacing hint',severity:'warning',range:{start:6,end:10},line:1,column:7},
@@ -182,5 +182,15 @@ describe('CodeEditorController',()=>{
       {from:0,to:5,severity:'error',message:'Unclosed block'},
       {from:6,to:10,severity:'warning',message:'Spacing hint'},
     ]);
+
+    for(const [pos,severity,label,message] of [
+      [2,'error','错误','Unclosed block'],
+      [8,'warning','警告','Spacing hint'],
+    ] as const){
+      activateHover(controller.view,pos,1);
+      const row=()=>document.querySelector('.cm-tooltip-lint > .cm-diagnostic-'+severity);
+      await vi.waitFor(()=>expect(row()?.querySelector('.rmd-diagnostic-severity')?.textContent).toBe(label));
+      expect(row()?.querySelector('.cm-diagnosticText > span:last-child')?.textContent).toBe(message);
+    }
   });
 });

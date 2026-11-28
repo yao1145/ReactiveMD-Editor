@@ -13,6 +13,7 @@ interface AuthoringCopy {
   completionCount: (count: number) => string;
   requiredAttributes: string;
   optionalAttributes: string;
+  diagnosticSeverity: { error: string; warning: string };
   dynamicAttribute: string;
   attributeDefault: (value: string) => string;
   kinds: Record<AuthorCompletion['kind'], string>;
@@ -55,6 +56,7 @@ const ENGLISH: AuthoringCopy = {
   completionCount: (count) => `${count} suggestion${count === 1 ? '' : 's'}`,
   requiredAttributes: 'Required attributes',
   optionalAttributes: 'Optional attributes',
+  diagnosticSeverity: { error: 'Error', warning: 'Warning' },
   dynamicAttribute: 'accepts expressions',
   attributeDefault: (value) => `default ${value}`,
   kinds: { tag: 'Tag', attribute: 'Attribute', binding: 'Binding', value: 'Value' },
@@ -105,6 +107,7 @@ const CHINESE: AuthoringCopy = {
   completionCount: (count) => `${count} 条建议`,
   requiredAttributes: '必写属性',
   optionalAttributes: '可选属性',
+  diagnosticSeverity: { error: '错误', warning: '警告' },
   dynamicAttribute: '支持表达式',
   attributeDefault: (value) => `默认 ${value}`,
   kinds: { tag: '标签', attribute: '属性', binding: '绑定', value: '值' },
