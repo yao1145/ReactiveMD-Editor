@@ -2,10 +2,11 @@ import {acceptCompletion, autocompletion, completionKeymap, completionStatus, pi
 import {isolateHistory} from '@codemirror/commands';
 import {Prec, type EditorState} from '@codemirror/state';
 import {activateHover, closeHoverTooltip, hoverTooltip, keymap, type EditorView} from '@codemirror/view';
-import {completeLocalSource, createLocalAuthoringLookup, type AuthorAnalysis, type LocalCompileOptions, type LocalTagAuthoring} from 'reactive-md/authoring';
+import {createLocalAuthoringLookup, type AuthorAnalysis, type LocalCompileOptions, type LocalTagAuthoring} from 'reactive-md/authoring';
 import type {EditorLocale} from '../contracts/types';
 import {AUTHORING_COPY} from '../localization/source-authoring-copy';
 import type {SourceCoordinates} from './source-coordinates';
+import {completionWorkerThreshold,createCompletionQuery} from './completion-query';
 
 interface AssistanceOptions {
   locale: EditorLocale;
@@ -109,6 +110,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
   const optionalAttributes: CompletionSection = {name: copy.optionalAttributes, rank: 1};
   let lookup: ReturnType<typeof createLocalAuthoringLookup> | undefined;
   let currentTheme: string | undefined;
+  const query = createCompletionQuery();
   const components = (theme?: string) => {
     if (!lookup || theme !== currentTheme) {
       lookup = createLocalAuthoringLookup(compileOptions, locale, theme);
@@ -117,7 +119,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
     return lookup;
   };
 
-  function suggestions(state: EditorState, pos: number, explicit: boolean): CompletionResult | null {
+  function suggestions(state: EditorState, pos: number, explicit: boolean, aborted = () => false): CompletionResult | null | Promise<CompletionResult | null> {
     if (state.readOnly || state.selection.ranges.length !== 1 || !state.selection.main.empty) return null;
     const model = coordinates(state);
     const offset = model.toSource(pos);
@@ -132,47 +134,64 @@ export function createSourceAssistance(options: AssistanceOptions) {
         const rawFrom = model.toSource(from);
         // Let the engine determine whether a tag would be active here, including
         // inside code, comments, math, and raw component bodies.
-        const active = completeLocalSource(source.slice(0, rawFrom) + '<' + source.slice(rawFrom), offset + 1, compileOptions);
-        const names = new Set(active.filter(item => item.kind === 'tag').map(item => item.label));
-        const completions = tags.filter(tag => names.has(tag.name)).map(tag => ({
-          label: tag.name,
-          detail: tag.title === tag.name ? undefined : tag.title,
-          apply: applyText(tag.insertText.replace(/\n/g, `\n${indent}`), ''),
-        }));
-        if (completions.length) return {from, options: completions};
+        const active = query.run(source.slice(0, rawFrom) + '<' + source.slice(rawFrom), offset + 1, compileOptions);
+        const build = (items: Awaited<typeof active>) => {
+          const names = new Set(items.filter(item => item.kind === 'tag').map(item => item.label));
+          const completions = tags.filter(tag => names.has(tag.name)).map(tag => ({
+            label: tag.name,
+            detail: tag.title === tag.name ? undefined : tag.title,
+            apply: applyText(tag.insertText.replace(/\n/g, `\n${indent}`), ''),
+          }));
+          return completions.length ? {from, options: completions} : null;
+        };
+        return active instanceof Promise
+          ? active.then(items => aborted() ? null : build(items) ?? regular())
+          : build(active) ?? regular();
       }
     }
-    if (!explicit && !nearAuthoringSyntax(source.slice(Math.max(0, offset - 512), offset))) return null;
-    const items = completeLocalSource(source, offset, compileOptions).filter(item =>
-      item.insertText !== source.slice(item.range.start, offset),
-    );
-    if (!items.length) return null;
-    return {
-      from: model.toView(items[0].range.start),
-      options: items.map(item => {
-        const completion: Completion = {
-          label: item.label,
-          detail: copy.kinds[item.kind],
-          apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end))),
+    return regular();
+
+    function regular() {
+      if (!explicit && !nearAuthoringSyntax(source.slice(Math.max(0, offset - 512), offset))) return null;
+      const result = query.run(source, offset, compileOptions);
+      const build = (all: Awaited<typeof result>): CompletionResult | null => {
+        const items = all.filter(item => item.insertText !== source.slice(item.range.start, offset));
+        if (!items.length) return null;
+        return {
+          from: model.toView(items[0].range.start),
+          options: items.map(item => {
+            const completion: Completion = {
+              label: item.label,
+              detail: copy.kinds[item.kind],
+              apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end))),
+            };
+            if (item.kind === 'attribute') {
+              // Macro parameters and output bindings have no schema kind.
+              if (item.detail === 'required' || item.detail === 'optional output') {
+                completion.section = item.detail === 'required' ? requiredAttributes : optionalAttributes;
+              } else {
+                const match = /^([a-z-]+)(, required)?$/.exec(item.detail ?? '');
+                if (match) {
+                  completion.section = match[2] ? requiredAttributes : optionalAttributes;
+                  completion.detail = copy.typeNames[match[1]] ?? match[1];
+                }
+              }
+            }
+            return completion;
+          }),
         };
-        if (item.kind === 'attribute') {
-          // Macro calls label parameters and output bindings without a schema kind.
-          if (item.detail === 'required' || item.detail === 'optional output') {
-            completion.section = item.detail === 'required' ? requiredAttributes : optionalAttributes;
-          } else {
-            const match = /^([a-z-]+)(, required)?$/.exec(item.detail ?? '');
-            if (!match) return completion;
-            completion.section = match[2] ? requiredAttributes : optionalAttributes;
-            completion.detail = copy.typeNames[match[1]] ?? match[1];
-          }
-        }
-        return completion;
-      }),
-    };
+      };
+      return result instanceof Promise ? result.then(build) : build(result);
+    }
   }
 
-  const source: CompletionSource = ({state, pos, explicit, view}) =>
-    view?.compositionStarted ? null : suggestions(state, pos, explicit);
+  const source: CompletionSource = context => {
+    const {state,pos,explicit,view} = context;
+    if (view?.compositionStarted) return null;
+    const result = suggestions(state,pos,explicit,()=>context.aborted);
+    if (result instanceof Promise) context.addEventListener('abort',query.cancel,{onDocChange:true});
+    return result;
+  };
   const completion = autocompletion({
     override: [source], filterStrict: true, icons: false, interactionDelay: 0, defaultKeymap: false,
     tooltipClass: () => 'rmd-source-completions',
@@ -202,15 +221,17 @@ export function createSourceAssistance(options: AssistanceOptions) {
 
   return {
     extension: [completion, completionKeys, hover],
+    destroy: query.destroy,
     accept(view: EditorView) {
       if (view.compositionStarted || view.state.readOnly) return false;
       if (acceptCompletion(view)) return true;
       if (completionStatus(view.state) !== 'pending') return false;
+      if (coordinates(view.state).source.length >= completionWorkerThreshold - 1) return false;
       // A quick Tab can arrive before the popup is drawn. Accept only an
       // unambiguous match so the keyboard never chooses from a hidden list.
       const pos = view.state.selection.main.head;
       const result = suggestions(view.state, pos, false);
-      if (result?.options.length !== 1) return false;
+      if (!result || result instanceof Promise || result.options.length !== 1) return false;
       const [match] = result.options;
       if (typeof match.apply !== 'function') return false;
       match.apply(view, match, result.from, pos);

@@ -223,6 +223,7 @@ export class CodeEditorController {
     if(assistanceChanged||locked)closeCompletion(this.view);
     if(assistanceChanged){
       this.assistance?.dismissHelp(this.view);
+      this.assistance?.destroy();
       this.assistance=this.createAssistance();
     }
     if(authoringChanged){this.analysis=null;this.pendingAnalysis=null;}
@@ -361,5 +362,5 @@ export class CodeEditorController {
     }
     return Decoration.set(ranges,true);
   }
-  destroy(){if(this.disposed)return;this.disposed=true;if(this.analysisTimer!==null)clearTimeout(this.analysisTimer);this.pendingAnalysis=null;this.pendingExternal=null;this.composingSession=false;this.listeners.clear();this.view.destroy();}
+  destroy(){if(this.disposed)return;this.disposed=true;if(this.analysisTimer!==null)clearTimeout(this.analysisTimer);this.pendingAnalysis=null;this.pendingExternal=null;this.composingSession=false;this.listeners.clear();this.view.destroy();this.assistance?.destroy();}
 }

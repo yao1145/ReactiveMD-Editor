@@ -64,10 +64,11 @@ void props;
 `);
 writeFileSync(join(consumer,'tsconfig.json'),JSON.stringify({compilerOptions:{target:'ES2022',module:'NodeNext',moduleResolution:'NodeNext',strict:true,skipLibCheck:false,noEmit:true},include:['consumer.ts']}));
 run([join(consumer,'node_modules/typescript/bin/tsc'),'-p','tsconfig.json'],consumer);
-const workers=readdirSync(join(root,'dist/assets')).filter(f=>f.startsWith('analysis-worker') && f.endsWith('.js'));
-assert.ok(workers.length>0,'Build is missing the analysis Worker asset');
-for(const name of workers) {
-  assert.ok(archive.files.some(f=>f.path===`dist/assets/${name}`),'Packed archive is missing the analysis Worker asset');
+const assets=readdirSync(join(root,'dist/assets'));
+for(const prefix of ['analysis-worker','completion-worker']) {
+  const name=assets.find(file=>file.startsWith(prefix) && file.endsWith('.js'));
+  assert.ok(name,`Build is missing the ${prefix} asset`);
+  assert.ok(archive.files.some(f=>f.path===`dist/assets/${name}`),`Packed archive is missing the ${prefix} asset`);
   const source=readFileSync(join(root,'dist/assets',name),'utf8');
   assert.ok(!/from\s*['"]reactive-md(?:\/[^'"]*)?['"]/.test(source),'Worker still has unresolved package imports');
 }

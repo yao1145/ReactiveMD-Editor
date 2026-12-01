@@ -7,6 +7,7 @@ import {analyzeLocalSource,createLocalAuthoringLookup} from 'reactive-md/authori
 import {createLocalConfig,defineLocalTheme} from 'reactive-md/sdk';
 import {afterEach,beforeAll,describe,expect,it,vi} from 'vitest';
 import {CodeEditorController,type ControllerOptions} from '../src/codemirror/controller';
+import type {CompletionRequest,CompletionResponse} from '../src/codemirror/completion-query';
 import type {EditorTransaction} from '../src/codemirror/types';
 
 const controllers:CodeEditorController[]=[];
@@ -141,6 +142,37 @@ describe('CodeEditorController',()=>{
     key(controller,'Tab');
     expect(controller.source).toBe('<plot>');
     expect(controller.selection()).toEqual({start:5,end:5});
+  });
+
+  it('ignores a pending completion after an edit in a long document',async()=>{
+    const requests:CompletionRequest[]=[];
+    const worker = {
+      onmessage:null as ((event:{data:CompletionResponse})=>void)|null,
+      postMessage(request:CompletionRequest){requests.push(request);},
+      terminate:vi.fn(),
+    };
+    vi.stubGlobal('Worker',function(){return worker;});
+    try {
+      const original='Paragraph text.\n\n'.repeat(1100);
+      const {controller}=create(original);
+      typeAtEnd(controller,'<p');
+      await vi.waitFor(()=>expect(requests).toHaveLength(1),{timeout:3000});
+      typeAtEnd(controller,'r');
+      await vi.waitFor(()=>expect(requests).toHaveLength(2),{timeout:3000});
+      const send = (index:number,label:string) => {
+        const {id,offset}=requests[index];
+        worker.onmessage?.({data:{id,items:[{kind:'tag',label,insertText:label,range:{start:original.length+1,end:offset}}]}});
+      };
+      send(0,'plot');
+      send(1,'progress');
+      await vi.waitFor(()=>expect(currentCompletions(controller.view.state).map(item=>item.label)).toEqual(['progress']),{timeout:3000});
+      expect(key(controller,'Tab')).toBe(true);
+      expect(controller.source).toBe(original+'<progress');
+      controller.undo();
+      expect(controller.source).toBe(original+'<pr');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows localized schema help for a real tag and closes it when its source changes',async()=>{
