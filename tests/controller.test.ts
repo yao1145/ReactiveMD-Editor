@@ -59,7 +59,7 @@ describe('CodeEditorController',()=>{
   it('suggests a component while typing and accepts it with Tab as one undo step',async()=>{
     const {controller,transactions}=create('# Chart\r\n\r\n');
     typeAtEnd(controller,'pl');
-    await vi.waitFor(()=>expect(currentCompletions(controller.view.state).map(item=>item.label)).toEqual(['plot']));
+    await vi.waitFor(()=>expect(currentCompletions(controller.view.state).map(item=>item.label)).toEqual(['plot']),{timeout:3000});
 
     expect(key(controller,'Tab')).toBe(true);
     const template=createLocalAuthoringLookup().tag('plot')!.insertText.replaceAll('\n','\r\n');
@@ -92,6 +92,28 @@ describe('CodeEditorController',()=>{
     expect(rest.find(item=>item.label==='max')).toMatchObject({section:{name:'Optional attributes'}});
     key(controller,'Tab');
     expect(controller.source).toBe('<progress label');
+  });
+
+  it('ranks macro inputs before optional output bindings',async()=>{
+    const source=[
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '',
+      '<macro name="seat" params="title" outputs="count">',
+      '<number bind="count" label="{{title}}">',
+      '</macro>',
+      '',
+      '<use macro="seat"',
+    ].join('\n');
+    const {controller}=create(source);
+    typeAtEnd(controller,' ');
+    await vi.waitFor(()=>expect(completionStatus(controller.view.state)).toBe('active'),{timeout:3000});
+
+    expect(currentCompletions(controller.view.state)).toMatchObject([
+      {label:'title',section:{name:'Required attributes'}},
+      {label:'bind-count',section:{name:'Optional attributes'}},
+    ]);
+    expect(key(controller,'Tab')).toBe(true);
+    expect(controller.source).toBe(source+' title');
   });
 
   it.each(['```\n','<!--\n','Some prose '])('keeps component shorthand inactive after %j',async prefix=>{

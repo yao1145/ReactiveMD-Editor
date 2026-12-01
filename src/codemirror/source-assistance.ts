@@ -156,10 +156,12 @@ export function createSourceAssistance(options: AssistanceOptions) {
           apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end))),
         };
         if (item.kind === 'attribute') {
-          // The engine's attribute detail comes from the active schema and has
-          // the form "kind" or "kind, required", including unfinished tags.
-          const match = /^([a-z-]+)(, required)?$/.exec(item.detail ?? '');
-          if (match) {
+          // Macro calls label parameters and output bindings without a schema kind.
+          if (item.detail === 'required' || item.detail === 'optional output') {
+            completion.section = item.detail === 'required' ? requiredAttributes : optionalAttributes;
+          } else {
+            const match = /^([a-z-]+)(, required)?$/.exec(item.detail ?? '');
+            if (!match) return completion;
             completion.section = match[2] ? requiredAttributes : optionalAttributes;
             completion.detail = copy.typeNames[match[1]] ?? match[1];
           }
