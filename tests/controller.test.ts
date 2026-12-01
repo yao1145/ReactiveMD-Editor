@@ -158,12 +158,12 @@ describe('CodeEditorController',()=>{
       typeAtEnd(controller,'<p');
       await vi.waitFor(()=>expect(requests).toHaveLength(1),{timeout:3000});
       typeAtEnd(controller,'r');
-      await vi.waitFor(()=>expect(requests).toHaveLength(2),{timeout:3000});
       const send = (index:number,label:string) => {
         const {id,offset}=requests[index];
         worker.onmessage?.({data:{id,items:[{kind:'tag',label,insertText:label,range:{start:original.length+1,end:offset}}]}});
       };
       send(0,'plot');
+      await vi.waitFor(()=>expect(requests).toHaveLength(2),{timeout:3000});
       send(1,'progress');
       await vi.waitFor(()=>expect(currentCompletions(controller.view.state).map(item=>item.label)).toEqual(['progress']),{timeout:3000});
       expect(key(controller,'Tab')).toBe(true);

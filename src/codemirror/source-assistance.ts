@@ -103,6 +103,10 @@ function componentHelp(doc: Document, tag: LocalTagAuthoring, locale: EditorLoca
   return dom;
 }
 
+interface QueryScope {
+  aborted: boolean;
+}
+
 export function createSourceAssistance(options: AssistanceOptions) {
   const {compileOptions, locale, coordinates, analysis} = options;
   const copy = AUTHORING_COPY[locale];
@@ -119,7 +123,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
     return lookup;
   };
 
-  function suggestions(state: EditorState, pos: number, explicit: boolean, aborted = () => false): CompletionResult | null | Promise<CompletionResult | null> {
+  function suggestions(state: EditorState, pos: number, explicit: boolean, scope?: QueryScope): CompletionResult | null | Promise<CompletionResult | null> {
     if (state.readOnly || state.selection.ranges.length !== 1 || !state.selection.main.empty) return null;
     const model = coordinates(state);
     const offset = model.toSource(pos);
@@ -134,7 +138,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
         const rawFrom = model.toSource(from);
         // Let the engine determine whether a tag would be active here, including
         // inside code, comments, math, and raw component bodies.
-        const active = query.run(source.slice(0, rawFrom) + '<' + source.slice(rawFrom), offset + 1, compileOptions);
+        const active = query.run(source.slice(0, rawFrom) + '<' + source.slice(rawFrom), offset + 1, compileOptions, scope);
         const build = (items: Awaited<typeof active>) => {
           const names = new Set(items.filter(item => item.kind === 'tag').map(item => item.label));
           const completions = tags.filter(tag => names.has(tag.name)).map(tag => ({
@@ -145,7 +149,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
           return completions.length ? {from, options: completions} : null;
         };
         return active instanceof Promise
-          ? active.then(items => aborted() ? null : build(items) ?? regular())
+          ? active.then(items => scope?.aborted ? null : build(items) ?? regular())
           : build(active) ?? regular();
       }
     }
@@ -153,7 +157,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
 
     function regular() {
       if (!explicit && !nearAuthoringSyntax(source.slice(Math.max(0, offset - 512), offset))) return null;
-      const result = query.run(source, offset, compileOptions);
+      const result = query.run(source, offset, compileOptions, scope);
       const build = (all: Awaited<typeof result>): CompletionResult | null => {
         const items = all.filter(item => item.insertText !== source.slice(item.range.start, offset));
         if (!items.length) return null;
@@ -188,8 +192,8 @@ export function createSourceAssistance(options: AssistanceOptions) {
   const source: CompletionSource = context => {
     const {state,pos,explicit,view} = context;
     if (view?.compositionStarted) return null;
-    const result = suggestions(state,pos,explicit,()=>context.aborted);
-    if (result instanceof Promise) context.addEventListener('abort',query.cancel,{onDocChange:true});
+    const result = suggestions(state,pos,explicit,context);
+    if (result instanceof Promise) context.addEventListener('abort',()=>query.cancel(context),{onDocChange:true});
     return result;
   };
   const completion = autocompletion({

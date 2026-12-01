@@ -12,7 +12,7 @@ describe('completion queries',()=>{
     expect(factory).not.toHaveBeenCalled();
   });
 
-  it('reuses the Worker, cancels outdated results, and terminates on destroy',async()=>{
+  it('keeps one in-flight job and posts only the newest waiting query',async()=>{
     const requests:CompletionRequest[]=[];
     const worker={
       onmessage:null as ((event:{data:CompletionResponse})=>void)|null,
@@ -21,13 +21,20 @@ describe('completion queries',()=>{
     };
     const factory=vi.fn(()=>worker as unknown as Worker);
     const query=createCompletionQuery(factory);
-    const old=query.run(source,source.length,{observer:{onTrace:()=>{}}});
+    const oldOwner={};
+    const old=query.run(source,source.length,{observer:{onTrace:()=>{}}},oldOwner);
     expect(requests[0].options?.observer).toBeUndefined();
-    query.cancel();
+    const superseded=query.run(source+'a',source.length+1);
     const next=query.run(source,source.length);
+    query.cancel(oldOwner);
+    expect(requests).toHaveLength(1);
+    expect(await old).toEqual([]);
+    expect(await superseded).toEqual([]);
+    worker.onmessage?.({data:{id:requests[0].id,items:[]}});
+    expect(requests.map(item=>item.source)).toEqual([source,source]);
+    expect(requests[1].id).toBe(requests[0].id+2);
     worker.onmessage?.({data:{id:requests[0].id,items:[]}});
     worker.onmessage?.({data:{id:requests[1].id,items:plot}});
-    expect(await old).toEqual([]);
     expect(await next).toEqual(plot);
     expect(factory).toHaveBeenCalledTimes(1);
     query.destroy();

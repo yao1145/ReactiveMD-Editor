@@ -1,4 +1,4 @@
-import {completeLocalSource,type LocalCompileOptions} from 'reactive-md/authoring';
+﻿import {completeLocalSource,type LocalCompileOptions} from 'reactive-md/authoring';
 
 type CompletionItems = ReturnType<typeof completeLocalSource>;
 export interface CompletionRequest {
@@ -11,6 +11,13 @@ export interface CompletionResponse {
   id:number;
   items?:CompletionItems;
 }
+interface Job {
+  request:CompletionRequest;
+  owner:object;
+  cancelled:boolean;
+  fallback():void;
+  resolve(items:CompletionItems):void;
+}
 
 // Whole-document authoring queries can exceed a frame on longer documents.
 export const completionWorkerThreshold = 16_000;
@@ -21,63 +28,100 @@ export function createCompletionQuery(makeWorker = () =>
   let worker:Worker|undefined;
   let unavailable = false;
   let nextId = 0;
-  let cancel: (()=>void)|undefined;
+  let active:Job|undefined;
+  let pending:Job|undefined;
 
-  function ensureWorker() {
-    if (unavailable) return;
+  function cancelJob(job:Job|undefined,owner?:object) {
+    if (!job || (owner && job.owner !== owner)) return;
+    job.cancelled = true;
+    job.resolve([]);
+  }
+
+  function postNext() {
+    if (active || !pending) return;
+    const job = pending;
+    pending = undefined;
+    if (!worker) {
+      job.fallback();
+      return;
+    }
+    active = job;
     try {
-      return worker ??= makeWorker();
+      worker.postMessage(job.request);
     } catch {
-      unavailable = true;
+      active = undefined;
+      job.fallback();
     }
   }
 
   function stopWorker() {
-    worker?.terminate();
+    if (!worker) return;
+    worker.onmessage = worker.onerror = worker.onmessageerror = null;
+    worker.terminate();
     worker = undefined;
   }
 
+  function ensureWorker() {
+    if (unavailable) return;
+    if (worker) return worker;
+    try {
+      worker = makeWorker();
+    } catch {
+      unavailable = true;
+      return;
+    }
+    worker.onmessage = ({data}:MessageEvent<CompletionResponse>) => {
+      const job = active;
+      if (!job || data?.id !== job.request.id) return;
+      active = undefined;
+      if (!job.cancelled) {
+        if (data.items) job.resolve(data.items);
+        else job.fallback();
+      }
+      postNext();
+    };
+    worker.onerror = worker.onmessageerror = () => {
+      unavailable = true;
+      stopWorker();
+      const job = active;
+      active = undefined;
+      if (job && !job.cancelled) job.fallback();
+      postNext();
+    };
+    return worker;
+  }
+
+  function cancel(owner?:object) {
+    cancelJob(active,owner);
+    if (pending && (!owner || pending.owner === owner)) {
+      cancelJob(pending,owner);
+      pending = undefined;
+    }
+  }
+
   return {
-    run(source:string,offset:number,options?:LocalCompileOptions):CompletionItems | Promise<CompletionItems> {
-      cancel?.();
+    run(source:string,offset:number,options?:LocalCompileOptions,owner:object = {}):CompletionItems | Promise<CompletionItems> {
+      cancel();
       const sync = () => completeLocalSource(source,offset,options);
-      const target = source.length >= completionWorkerThreshold ? ensureWorker() : undefined;
-      if (!target) return sync();
+      if (source.length < completionWorkerThreshold || !ensureWorker()) return sync();
       return new Promise((resolve,reject) => {
-        const id = ++nextId;
-        const clear = () => {
-          cancel = undefined;
-          target.onmessage = target.onerror = target.onmessageerror = null;
+        const snapshot = options && {...options,observer:undefined};
+        pending = {
+          request:{id:++nextId,source,offset,options:snapshot},
+          owner,
+          cancelled:false,
+          resolve,
+          fallback() {
+            try { resolve(sync()); } catch(error) { reject(error); }
+          },
         };
-        const finish = (items:CompletionItems) => { clear(); resolve(items); };
-        const fallback = () => {
-          clear();
-          try { resolve(sync()); } catch(error) { reject(error); }
-        };
-        cancel = () => finish([]);
-        target.onmessage = ({data}:MessageEvent<CompletionResponse>) => {
-          if (data?.id !== id) return;
-          if (data.items) finish(data.items);
-          else fallback();
-        };
-        target.onerror = target.onmessageerror = () => {
-          unavailable = true;
-          fallback();
-          stopWorker();
-        };
-        try {
-          const snapshot = options && {...options,observer:undefined};
-          target.postMessage({id,source,offset,options:snapshot} satisfies CompletionRequest);
-        } catch {
-          fallback();
-        }
+        postNext();
       });
     },
-    cancel() {
-      cancel?.();
-    },
+    cancel,
     destroy() {
-      cancel?.();
+      cancel();
+      active = undefined;
       stopWorker();
     },
   };
