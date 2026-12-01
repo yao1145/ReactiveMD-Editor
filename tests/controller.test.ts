@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import {forEachDiagnostic} from '@codemirror/lint';
+import {foldable} from '@codemirror/language';
 import {completionStatus,currentCompletions,startCompletion} from '@codemirror/autocomplete';
 import {activateHover,runScopeHandlers} from '@codemirror/view';
 import {analyzeLocalSource,createLocalAuthoringLookup} from 'reactive-md/authoring';
@@ -43,6 +44,18 @@ function key(controller:CodeEditorController, value:string){
 }
 
 describe('CodeEditorController',()=>{
+  it('folds an analyzed macro body without including its opening or closing tags', () => {
+    const source = [
+      '<!-- reactive-md: local-draft-4 + macros -->', '<macro name="room">',
+      'Ordinary text', '</macro>', '<use macro="room">',
+    ].join('\r\n');
+    const {controller} = create(source, {authoring: true});
+    controller.setAnalysis(analyzeLocalSource(source), source);
+    const state = controller.view.state;
+    const line = state.doc.line(2);
+    const folded = foldable(state, line.from, line.to)!;
+    expect(state.sliceDoc(folded.from, folded.to)).toBe('\nOrdinary text\n');
+  });
   it('suggests a component while typing and accepts it with Tab as one undo step',async()=>{
     const {controller,transactions}=create('# Chart\r\n\r\n');
     typeAtEnd(controller,'pl');

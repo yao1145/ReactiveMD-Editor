@@ -1,7 +1,7 @@
 import {Annotation,Compartment,EditorSelection,EditorState,StateEffect,StateField,Transaction,type Extension} from '@codemirror/state';
 import {Decoration,EditorView,ViewPlugin,keymap,lineNumbers,drawSelection,highlightActiveLine,highlightActiveLineGutter,placeholder,type DecorationSet,type ViewUpdate} from '@codemirror/view';
 import {defaultKeymap,history,historyKeymap,invertedEffects,isolateHistory,undo,redo,undoDepth,redoDepth,indentWithTab} from '@codemirror/commands';
-import {syntaxHighlighting} from '@codemirror/language';
+import {foldGutter, foldKeymap, foldService, syntaxHighlighting} from '@codemirror/language';
 import {sourceHighlightStyle} from './highlighting';
 import {markdown} from '@codemirror/lang-markdown';
 import {searchKeymap} from '@codemirror/search';
@@ -51,6 +51,10 @@ export class CodeEditorController {
   private revealTarget:number|null=null;
   private listeners=new Set<()=>void>();
   private readonly configuration=new Compartment();
+  private readonly macroFolding=new Compartment();
+  private readonly macroFoldGutter=foldGutter({
+    foldingChanged: update => update.transactions.some(tr => tr.effects.some(effect => effect.is(analysisChanged))),
+  });
   private analysis:{source:string;value:AuthorAnalysis}|null=null;
   private pendingAnalysis:{value:AuthorAnalysis|null;source:string;diagnostics:readonly Diagnostic[]}|null=null;
   private analysisTimer:ReturnType<typeof setTimeout>|null=null;
@@ -117,8 +121,22 @@ export class CodeEditorController {
           this.escapeTab=false;view.setTabFocusMode(false);
           const target=view.dom.closest('.reactive-md-editor')?.querySelector<HTMLButtonElement>('.editor-toolbar [tabindex="0"]:not(:disabled)');
           if(!target)return false;target.focus({preventScroll:true});return true;
-        }},indentWithTab,...defaultKeymap,...historyKeymap,...searchKeymap]),
+        }},indentWithTab,...defaultKeymap,...historyKeymap,...searchKeymap,...foldKeymap]),
       markdown(),syntaxHighlighting(sourceHighlightStyle),EditorView.lineWrapping,lintGutter(),visibleAnalysis,
+      foldService.of((state, start, end) => {
+        const model = state.field(this.coordinates);
+        const analysis = this.analysis;
+        if (!this.options.authoring || analysis?.source !== model.source) return null;
+        const macro = analysis.value.macros?.find(item => {
+          const from = model.toView(item.bodyRange.start);
+          return from >= start && from <= end;
+        });
+        if (!macro) return null;
+        const from = model.toView(macro.bodyRange.start);
+        const to = model.toView(macro.bodyRange.end);
+        return state.doc.lineAt(from).number < state.doc.lineAt(to).number ? {from, to} : null;
+      }),
+      this.macroFolding.of([]),
       EditorView.updateListener.of(update=>this.updated(update)),
       EditorView.domEventHandlers({keydown:event=>{if(event.key!=='Escape'&&event.key!=='Tab')this.escapeTab=false;return false;},focus:()=>{this.emit();return false;},blur:()=>{this.escapeTab=false;this.emit();return false;},compositionstart:()=>{this.composingSession=true;this.escapeTab=false;return false;},compositionend:()=>{
         // The view may flush pending DOM changes in its own microtask, so apply
@@ -304,10 +322,29 @@ export class CodeEditorController {
         message.textContent = diagnostic.message;
         const content = document.createDocumentFragment();
         content.append(severity, message);
+        if (diagnostic.relatedRanges?.length) {
+          const related = document.createElement('ul');
+          for (const item of diagnostic.relatedRanges) {
+            const entry = document.createElement('li');
+            const position = model.toView(item.range.start);
+            const {number, from} = view.state.doc.lineAt(position);
+            const label = item.role === 'definition'
+              ? (this.options.locale === 'zh' ? '宏定义' : 'Macro definition')
+              : (this.options.locale === 'zh' ? '宏调用' : 'Macro call');
+            entry.textContent = `${label} · ${number}:${position - from + 1}`;
+            related.append(entry);
+          }
+          content.append(related);
+        }
         return content;
       },
     })) : [];
-    this.view.dispatch({effects:analysisChanged.of(null)});
+    const effects: StateEffect<unknown>[] = [analysisChanged.of(null)];
+    const folding = Boolean(this.options.authoring && this.analysis?.value.macros?.length);
+    if ((this.macroFolding.get(this.view.state) === this.macroFoldGutter) !== folding) {
+      effects.push(this.macroFolding.reconfigure(folding ? this.macroFoldGutter : []));
+    }
+    this.view.dispatch({effects});
     this.view.dispatch(setDiagnostics(this.view.state,lint));
   }
   private decorations(view:EditorView):DecorationSet{
