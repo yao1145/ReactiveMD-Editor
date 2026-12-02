@@ -82,7 +82,7 @@
     "jsdom": "26.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "reactive-md": "file:vendor/reactive-md-0.10.0-44ff6daa065a.tgz",
+    "reactive-md": "file:vendor/reactive-md-0.10.0-e52bd5531b92.tgz",
     "typescript": "7.0.2",
     "vite": "8.3.5",
     "vitest": "5.0.5"
