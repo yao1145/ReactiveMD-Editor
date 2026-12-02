@@ -57,6 +57,19 @@ describe('CodeEditorController',()=>{
     const folded = foldable(state, line.from, line.to)!;
     expect(state.sliceDoc(folded.from, folded.to)).toBe('\nOrdinary text\n');
   });
+  it('keeps analyzed decorations through an edit and clears them on an empty update', () => {
+    const source = [
+      '<!-- reactive-md: local-draft-4 + macros -->', '<macro name="room">', 'Text', '</macro>',
+    ].join('\r\n');
+    const {controller} = create(source, {authoring: true});
+    controller.setAnalysis(analyzeLocalSource(source), source);
+    const tokens = () => controller.view.dom.querySelectorAll('.author-token').length;
+    expect(tokens()).toBeGreaterThan(0);
+    typeAtEnd(controller, 'X');
+    expect(tokens()).toBeGreaterThan(0);
+    controller.setAnalysis(analyzeLocalSource(''), controller.source);
+    expect(tokens()).toBe(0);
+  });
   it('suggests a component while typing and accepts it with Tab as one undo step',async()=>{
     const {controller,transactions}=create('# Chart\r\n\r\n');
     typeAtEnd(controller,'pl');

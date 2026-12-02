@@ -103,8 +103,16 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   },[privateAnalysis,optionsKey,props.createAnalysisWorker,props.documentKey,props.observer]);
   useEffect(()=>{scheduler.current?.schedule(source,latest.current.compileOptions);},[source]);
   const envelope=props.analysis===undefined?workerAnalysis:props.analysis;
-  const analysis=authoring&&envelope?.source===source&&envelope.optionsKey===optionsKey?envelope.analysis:EMPTY;
-  useEffect(()=>{controller.current?.setAnalysis(analysis,source,props.diagnostics);},[analysis,source,props.diagnostics,props.documentKey,optionsKey,authoring]);
+  const analysisCurrent=Boolean(authoring&&envelope?.source===source&&envelope.optionsKey===optionsKey);
+  const analysis=analysisCurrent&&envelope?envelope.analysis:EMPTY;
+  useEffect(()=>{
+    const view=controller.current;
+    if(!view)return;
+    // An edit outruns its analysis by a Worker round trip; keep the mapped
+    // decorations until the matching result replaces them.
+    if(authoring&&!analysisCurrent)return;
+    view.setAnalysis(analysis,source,props.diagnostics);
+  },[analysis,analysisCurrent,source,props.diagnostics,props.documentKey,optionsKey,authoring]);
   const applyEdit=(edit:EditorEdit)=>controller.current?.edit(edit);
   const locate=(selection:EditorSelection)=>controller.current?.focus(selection);
   useImperativeHandle(ref,()=>({

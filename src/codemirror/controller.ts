@@ -1,7 +1,7 @@
 import {Annotation,Compartment,EditorSelection,EditorState,StateEffect,StateField,Transaction,type Extension} from '@codemirror/state';
 import {Decoration,EditorView,ViewPlugin,keymap,lineNumbers,drawSelection,highlightActiveLine,highlightActiveLineGutter,placeholder,type DecorationSet,type ViewUpdate} from '@codemirror/view';
 import {defaultKeymap,history,historyKeymap,invertedEffects,isolateHistory,undo,redo,undoDepth,redoDepth,indentWithTab} from '@codemirror/commands';
-import {foldGutter, foldKeymap, foldService, syntaxHighlighting} from '@codemirror/language';
+import {foldKeymap, foldService, syntaxHighlighting} from '@codemirror/language';
 import {sourceHighlightStyle} from './highlighting';
 import {markdown} from '@codemirror/lang-markdown';
 import {searchKeymap} from '@codemirror/search';
@@ -51,10 +51,6 @@ export class CodeEditorController {
   private revealTarget:number|null=null;
   private listeners=new Set<()=>void>();
   private readonly configuration=new Compartment();
-  private readonly macroFolding=new Compartment();
-  private readonly macroFoldGutter=foldGutter({
-    foldingChanged: update => update.transactions.some(tr => tr.effects.some(effect => effect.is(analysisChanged))),
-  });
   private analysis:{source:string;value:AuthorAnalysis}|null=null;
   private pendingAnalysis:{value:AuthorAnalysis|null;source:string;diagnostics:readonly Diagnostic[]}|null=null;
   private analysisTimer:ReturnType<typeof setTimeout>|null=null;
@@ -83,8 +79,13 @@ export class CodeEditorController {
     const controller=this;
     const visibleAnalysis=ViewPlugin.fromClass(class{
       decorations:DecorationSet;
-      constructor(view:EditorView){this.decorations=controller.decorations(view);}
-      update(update:ViewUpdate){if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(analysisChanged))))this.decorations=controller.decorations(update.view);}
+      constructor(view:EditorView){this.decorations=controller.decorations(view)??Decoration.none;}
+      update(update:ViewUpdate){
+        if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(analysisChanged)))){
+          const next=controller.decorations(update.view);
+          if(next)this.decorations=next;
+        }
+      }
     },{decorations:value=>value.decorations});
     this.extensions=[
       this.coordinates,
@@ -136,7 +137,6 @@ export class CodeEditorController {
         const to = model.toView(macro.bodyRange.end);
         return state.doc.lineAt(from).number < state.doc.lineAt(to).number ? {from, to} : null;
       }),
-      this.macroFolding.of([]),
       EditorView.updateListener.of(update=>this.updated(update)),
       EditorView.domEventHandlers({keydown:event=>{if(event.key!=='Escape'&&event.key!=='Tab')this.escapeTab=false;return false;},focus:()=>{this.emit();return false;},blur:()=>{this.escapeTab=false;this.emit();return false;},compositionstart:()=>{this.composingSession=true;this.escapeTab=false;return false;},compositionend:()=>{
         // The view may flush pending DOM changes in its own microtask, so apply
@@ -340,17 +340,15 @@ export class CodeEditorController {
         return content;
       },
     })) : [];
-    const effects: StateEffect<unknown>[] = [analysisChanged.of(null)];
-    const folding = Boolean(this.options.authoring && this.analysis?.value.macros?.length);
-    if ((this.macroFolding.get(this.view.state) === this.macroFoldGutter) !== folding) {
-      effects.push(this.macroFolding.reconfigure(folding ? this.macroFoldGutter : []));
-    }
-    this.view.dispatch({effects});
+    this.view.dispatch({effects:analysisChanged.of(null)});
     this.view.dispatch(setDiagnostics(this.view.state,lint));
   }
-  private decorations(view:EditorView):DecorationSet{
+  private decorations(view:EditorView):DecorationSet|null{
     const model=view.state.field(this.coordinates),analysis=this.analysis;
-    if(!analysis||analysis.source!==model.source)return Decoration.none;
+    // Results trail each edit by a Worker round trip. A missing or stale
+    // analysis keeps the mapped decorations instead of blanking the source
+    // until the next result arrives.
+    if(!analysis||analysis.source!==model.source)return null;
     const tokens=analysis.value.tokens,ranges=[];
     for(const visible of view.visibleRanges){
       const from=model.toSource(visible.from),to=model.toSource(visible.to);let low=0,high=tokens.length;
