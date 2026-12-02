@@ -70,6 +70,17 @@ describe('CodeEditorController',()=>{
     controller.setAnalysis(analyzeLocalSource(''), controller.source);
     expect(tokens()).toBe(0);
   });
+  it('maps retained decorations through edits and drops tokens the edit touched', () => {
+    const comment = '<!-- reactive-md: local-draft-4 + macros -->';
+    const source = [comment, '<macro name="room">', 'Text', '</macro>'].join('\r\n');
+    const {controller} = create(source, {authoring: true});
+    controller.setAnalysis(analyzeLocalSource(source), source);
+    controller.view.dispatch({changes: {from: 0, insert: 'AB'}, userEvent: 'input.type'});
+    expect(controller.view.dom.querySelector('.author-token-comment')?.textContent).toBe(comment);
+    const inside = controller.source.indexOf('room') + 2;
+    controller.view.dispatch({changes: {from: inside, insert: 'X'}, userEvent: 'input.type'});
+    expect(controller.view.dom.querySelector('.author-token-string')).toBeNull();
+  });
   it('suggests a component while typing and accepts it with Tab as one undo step',async()=>{
     const {controller,transactions}=create('# Chart\r\n\r\n');
     typeAtEnd(controller,'pl');

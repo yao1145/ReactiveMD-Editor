@@ -35,6 +35,19 @@ function difference(before:string,after:string):SourceChange[]{
 function related(before:string,after:string,change:SourceChange):boolean{
   return change.to-change.from<=before.length/2||change.insert.length<=after.length/2;
 }
+// While a newer analysis is pending, the previous marks are kept only away
+// from this transaction's edits: stale ranges must not drift over untouched
+// text or colour newly typed text with a neighbouring token's class.
+function retainUnchanged(decorations:DecorationSet,update:ViewUpdate):DecorationSet{
+  const changed:{from:number;to:number}[]=[];
+  update.changes.iterChangedRanges((fromA,toA)=>changed.push({from:fromA,to:toA}));
+  if(!changed.length)return decorations;
+  return decorations.update({
+    filter:(from,to)=>!changed.some(range=>range.from===range.to
+      ?from<range.from&&range.from<to
+      :from<range.to&&range.from<to),
+  }).map(update.changes);
+}
 
 /** Owns one EditorView. React configures it; CodeMirror owns its content DOM. */
 export class CodeEditorController {
@@ -84,6 +97,7 @@ export class CodeEditorController {
         if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(analysisChanged)))){
           const next=controller.decorations(update.view);
           if(next)this.decorations=next;
+          else if(update.docChanged)this.decorations=retainUnchanged(this.decorations,update);
         }
       }
     },{decorations:value=>value.decorations});
