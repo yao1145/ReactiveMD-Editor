@@ -2,6 +2,38 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.3.0 (2026-12-02)
+
+The editor requires the `reactive-md@^0.10.0` engine peer and is verified
+against the 0.10.0 candidate.
+
+### Added
+
+- Schema-driven completion in the source pane. Tag names, attributes and values
+  complete from the engine schema, and a tag prefix alone plus Tab inserts its
+  full template. The new source assistance UI and styles live in
+  `source-assistance.ts` and its stylesheet.
+- Component help on hover. Hovering a component name shows its description,
+  attributes, types and defaults; Ctrl+K then Ctrl+I opens the same help with
+  the caret on the name.
+- Show the active theme's font aliases in the `<text>` font suggestions and
+  source help.
+- Fold analyzed macro bodies without their tags, and list macro definition and
+  call sites in macro diagnostic hovers.
+
+### Changed
+
+- Diagnostic hovers use the editor theme and a localized severity label.
+
+### Fixed
+
+- Prioritize required macro parameters and optional output bindings in
+  completion sections.
+- Run completion queries for documents of 16,000 characters or more in a
+  completion Worker. The packed-consumer check verifies that Worker asset.
+- Coalesce pending completion queries so a newer query cancels the previous
+  one.
+
 ## 0.2.1 (2026-11-23)
 
 The editor requires the `reactive-md@^0.9.2` engine peer. This engine patch adds
