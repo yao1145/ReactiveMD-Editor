@@ -6,7 +6,7 @@ CodeMirror 6 source editor for Reactive MD documents. It renders the Markdown
 source with syntax highlighting, a formatting toolbar, authoring aids and an
 optional preview slot.
 
-`reactive-md-editor@0.3.0` pairs with `reactive-md@0.10.0` and declares
+`reactive-md-editor@0.3.1` pairs with `reactive-md@0.10.1` and declares
 the engine peer `^0.10.0`.
 
 ## Install
@@ -14,7 +14,7 @@ the engine peer `^0.10.0`.
 Install the editor and its engine together.
 
 ```bash
-npm install reactive-md-editor@0.3.0 reactive-md@0.10.0 react@^19.0.0 react-dom@^19.0.0
+npm install reactive-md-editor@0.3.1 reactive-md@0.10.1 react@^19.0.0 react-dom@^19.0.0
 ```
 
 `reactive-md` is a peer dependency with the range `^0.10.0`, covering 0.10
@@ -88,7 +88,7 @@ The editor now lives in its own package. Move the import, install
 `reactive-md-editor`, and keep `reactive-md` as the engine dependency.
 
 Hosts on engine 0.9.x keep editor 0.2.x: 0.2.1 for engine 0.9.2 and later,
-0.2.0 for 0.9.0 and 0.9.1. Editor 0.3.0 targets engine 0.10.0, and the
+0.2.0 for 0.9.0 and 0.9.1. Editor 0.3.1 targets engine 0.10.1, and the
 earlier editor 0.1.0 release pairs with engine 0.8.x.
 
 | Previous import | 0.1.0 import |
@@ -125,10 +125,10 @@ for the directory map and import rules, or
 ## Development
 
 The development install resolves the engine from the content-addressed
-`reactive-md@0.10.0` candidate tarball in `vendor/`. The dependency path includes
+`reactive-md@0.10.1` candidate tarball in `vendor/`. The dependency path includes
 the SHA-256 prefix, and `package-lock.json` records the full npm integrity value.
 The tarball is a development dependency used to build the Worker and matches the
-0.3.0 peer range.
+0.3.1 peer range.
 
 ```bash
 npm ci
@@ -143,7 +143,7 @@ the two READMEs, the two changelogs, `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 ## Release
 
 1. Confirm that the vendor tarball matches the intended `reactive-md` release.
-   The 0.3.0 release pairs with `reactive-md@0.10.0`. Update
+   The 0.3.1 release pairs with `reactive-md@0.10.1`. Update
    `devDependencies.reactive-md` to its content-addressed filename and refresh
    the lockfile when preparing it.
 2. Run `npm run notices`. The Worker bundles engine code, so
@@ -157,7 +157,7 @@ the two READMEs, the two changelogs, `LICENSE` and `THIRD_PARTY_NOTICES.md`.
    engine workflow. Compare npm integrity with the pinned tarball. If the hashes
    differ, vendor the published artifact, refresh the lockfile and rerun the
    editor checks.
-5. Publish `reactive-md-editor@0.3.0` with the **Publish npm package** workflow and
+5. Publish `reactive-md-editor@0.3.1` with the **Publish npm package** workflow and
    `dist_tag=latest` for the stable release. The workflow confirms the pinned
    engine version and verifies that its lockfile integrity matches npm's
    published engine artifact before publishing a new editor version.

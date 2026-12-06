@@ -2,6 +2,20 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.3.1 (2026-12-07)
+
+The editor requires the `reactive-md@^0.10.0` engine peer and is verified
+against the 0.10.1 candidate.
+
+### Fixed
+
+- Remove the macro fold gutter so the sidebar matches a plain editor, and keep
+  the mapped author highlights while a newer analysis is pending instead of
+  blanking the source on every keystroke.
+- Map stale author decorations through document edits. Untouched marks follow
+  their text, and the edit drops the marks it touches so freshly typed text
+  cannot inherit a neighbouring token's class.
+
 ## 0.3.0 (2026-12-02)
 
 The editor requires the `reactive-md@^0.10.0` engine peer and is verified
