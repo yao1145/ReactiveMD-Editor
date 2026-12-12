@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const consumer = mkdtempSync(join(tmpdir(), 'reactive-md-editor-consumer-'));
 function run(args, cwd=root) {
@@ -45,6 +46,7 @@ import { ReactiveMarkdownEditor, type ReactiveMarkdownEditorProps, type Reactive
 import { ReactiveMarkdownCodeEditor } from 'reactive-md-editor/codemirror';
 import { insertTemplate } from 'reactive-md-editor/commands';
 const props: ReactiveMarkdownEditorProps = {
+  analysisBackend: 'v3',
   value: 'hello',
   onChange() {},
   observer: {
@@ -64,12 +66,24 @@ void props;
 `);
 writeFileSync(join(consumer,'tsconfig.json'),JSON.stringify({compilerOptions:{target:'ES2022',module:'NodeNext',moduleResolution:'NodeNext',strict:true,skipLibCheck:false,noEmit:true},include:['consumer.ts']}));
 run([join(consumer,'node_modules/typescript/bin/tsc'),'-p','tsconfig.json'],consumer);
+// Installing the archive is not enough: a consuming bundler has to discover
+// all three workers when the app is deployed below a path prefix.
+writeFileSync(join(consumer, 'editor.mjs'), `
+import {ReactiveMarkdownEditor} from 'reactive-md-editor';
+window.Editor = ReactiveMarkdownEditor;
+`);
+const bundle = await build({ root: consumer, configFile: false, logLevel: 'error',
+  base: '/nested/', publicDir: false, build: { write: false, assetsInlineLimit: 0,
+    rolldownOptions: { input: join(consumer, 'editor.mjs') } } });
 const assets=readdirSync(join(root,'dist/assets'));
-for(const prefix of ['analysis-worker','completion-worker']) {
+for(const prefix of ['analysis-worker','analysis-v3-worker','completion-worker']) {
   const name=assets.find(file=>file.startsWith(prefix) && file.endsWith('.js'));
   assert.ok(name,`Build is missing the ${prefix} asset`);
+  assert.ok(bundle.output.some(entry => entry.fileName.startsWith('assets/' + prefix) && entry.fileName.endsWith('.js')),
+    'Vite did not emit the installed ' + prefix + ' asset: ' + bundle.output.map(entry => entry.fileName).join(', '));
   assert.ok(archive.files.some(f=>f.path===`dist/assets/${name}`),`Packed archive is missing the ${prefix} asset`);
   const source=readFileSync(join(root,'dist/assets',name),'utf8');
+  assert.equal(source.includes('AGFzbQEAAA'),prefix==='analysis-v3-worker','Only V3 should embed Wasm');
   assert.ok(!/from\s*['"]reactive-md(?:\/[^'"]*)?['"]/.test(source),'Worker still has unresolved package imports');
 }
 console.log('Packed editor SSR, entry identity, Worker asset and NodeNext declarations passed: '+consumer);

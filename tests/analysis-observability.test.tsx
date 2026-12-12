@@ -104,6 +104,40 @@ async function complete(worker:FakeWorker,diagnostics:Diagnostic[]){
 }
 
 describe('analysis observer boundary',()=>{
+  it('replaces the private worker on backend changes and yields to host analysis',async()=>{
+    const workers: { url: string; worker: FakeWorker }[] = [];
+    vi.stubGlobal('Worker', class {
+      constructor(url: URL) {
+        const worker = fakeWorker();
+        workers.push({ url: url.href, worker });
+        return worker;
+      }
+    });
+    try {
+      const host = document.createElement('div');
+      document.body.append(host);
+      hosts.push(host);
+      const root = createRoot(host);
+      roots.push(root);
+      const render = (backend: 'v2' | 'v3', shared = false) => act(async () => {
+        root.render(<ReactiveMarkdownCodeEditor value={SOURCE} onChange={() => {}}
+          analysisBackend={backend} analysis={shared ? null : undefined} />);
+      });
+      await render('v3');
+      await vi.waitFor(() => expect(workers.some(item => item.url.includes('analysis-v3-worker'))).toBe(true));
+      const first = workers.find(item => item.url.includes('analysis-v3-worker'))!;
+      await render('v2');
+      expect(first.worker.terminated).toBe(true);
+      await vi.waitFor(() => expect(workers.some(item => item.url.includes('analysis-worker'))).toBe(true));
+      const second = workers.find(item => item.url.includes('analysis-worker'))!;
+      await render('v3', true);
+      expect(second.worker.terminated).toBe(true);
+      expect(workers.filter(item => item.url.includes('analysis-v3-worker'))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('forwards scheduler diagnostics and trace events to the observer prop',async()=>{
     const worker=fakeWorker();
     const observer=recordObserver();

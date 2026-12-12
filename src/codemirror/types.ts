@@ -22,6 +22,8 @@ export interface ReactiveMarkdownCodeEditorProps extends ReactiveMarkdownEditorP
   /** Undefined uses a private Worker. Null means the host's analysis is pending. */
   analysis?:EditorAuthorAnalysis|null;
   onTransaction?(transaction:EditorTransaction):void;
+  /** Private analysis Worker only. An explicit factory takes precedence. */
+  analysisBackend?: 'v2' | 'v3';
   /** Optional compile worker factory for CSP-sensitive hosts. */
   createAnalysisWorker?:()=>Worker;
   /** Receives structured compile diagnostics and Worker trace events. */

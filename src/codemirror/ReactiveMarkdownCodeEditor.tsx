@@ -30,7 +30,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   const [status,setStatus]=useState({undo:false,redo:false,composing:false});
   const statusRef=useRef(status);
   const [internalView,setInternalView]=useState<EditorViewMode>(defaultViewMode);
-  const [workerAnalysis,setWorkerAnalysis]=useState<EditorAuthorAnalysis|null>(null);
+  const [workerAnalysis,setWorkerAnalysis]=useState<(EditorAuthorAnalysis & { owner: object })|null>(null);
   const scheduler=useRef<LocalCompileScheduler|null>(null);
   const optionsKey=localCompileOptionsKey(props.compileOptions),keyRef=useRef(optionsKey);keyRef.current=optionsKey;
   const previous=useRef({value,documentKey:props.documentKey});
@@ -87,22 +87,30 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
     controller.current?.setExternal(value,reset);sourceRef.current=value;setSource(value);
   },[value,props.documentKey]);
   const privateAnalysis=authoring&&props.analysis===undefined;
+  // The same text and options can appear in another document or in the
+  // newly selected backend. Retire the previous envelope at render time.
+  const analysisOwner=useMemo(()=>({}),[privateAnalysis,optionsKey,props.createAnalysisWorker,
+    props.analysisBackend,props.documentKey,props.observer]);
   useEffect(()=>{
     if(!privateAnalysis)return;
     const worker=new LocalCompileScheduler({
-      createWorker:()=>latest.current.createAnalysisWorker?.()??new Worker(new URL('./analysis-worker.ts',import.meta.url),{type:'module'}),
+      createWorker:()=>latest.current.createAnalysisWorker?.() ?? (props.analysisBackend === 'v3'
+        ? new Worker(new URL('./analysis-v3-worker.ts', import.meta.url), { type: 'module' })
+        : new Worker(new URL('./analysis-worker.ts', import.meta.url), { type: 'module' })),
       includeAuthorAnalysis:true,shareResults:true,delay:20,
       observer: latest.current.observer,
       onResult(outcome){
         const key=localCompileOptionsKey(outcome.options);
-        if(outcome.source===sourceRef.current&&key===keyRef.current)setWorkerAnalysis({source:outcome.source,optionsKey:key,analysis:outcome.analysis??EMPTY});
+        if(outcome.source===sourceRef.current&&key===keyRef.current)setWorkerAnalysis({owner:analysisOwner,source:outcome.source,optionsKey:key,analysis:outcome.analysis??EMPTY});
       },
     });
     scheduler.current=worker;worker.schedule(sourceRef.current,latest.current.compileOptions);
     return()=>{scheduler.current=null;worker.dispose();};
-  },[privateAnalysis,optionsKey,props.createAnalysisWorker,props.documentKey,props.observer]);
+  },[privateAnalysis,analysisOwner]);
   useEffect(()=>{scheduler.current?.schedule(source,latest.current.compileOptions);},[source]);
-  const envelope=props.analysis===undefined?workerAnalysis:props.analysis;
+  const envelope=props.analysis===undefined
+    ? (workerAnalysis?.owner===analysisOwner?workerAnalysis:null)
+    : props.analysis;
   const analysisCurrent=Boolean(authoring&&envelope?.source===source&&envelope.optionsKey===optionsKey);
   const analysis=analysisCurrent&&envelope?envelope.analysis:EMPTY;
   useEffect(()=>{
