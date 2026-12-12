@@ -91,7 +91,7 @@ Ctrl+I 也能打开同一提示（macOS 使用 Command）。
 
 ## 分析 Worker
 
-私有分析默认使用 V2。传入 `analysisBackend="v3"` 可试用内嵌 Wasm 的 V3 Worker。切换后端会释放旧 Worker 并重新分析当前源码。浏览器限制 Wasm 时自动使用 V2。自定义 `createAnalysisWorker` 优先于后端选择。预览已提供 `analysis` 时，编辑器直接复用宿主结果，等待期间传入 `null`。
+私有分析默认优先使用内嵌 Wasm 的 V3，Worker 无法启动时主线程也沿用相同选择。传入 `analysisBackend="v2"` 可强制使用 JavaScript。切换后端会释放旧 Worker 并重新分析当前源码。浏览器限制 Wasm 时自动使用 V2。自定义 `createAnalysisWorker` 优先于后端选择。预览已提供 `analysis` 时，编辑器直接复用宿主结果，等待期间传入 `null`。
 
 编辑器在独立的浏览器 Worker 中运行分析，产物为
 `dist/assets/analysis-worker-*.js`。Worker 打包结果包含它导入的引擎代码。库入口

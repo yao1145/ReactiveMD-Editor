@@ -94,7 +94,8 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   useEffect(()=>{
     if(!privateAnalysis)return;
     const worker=new LocalCompileScheduler({
-      createWorker:()=>latest.current.createAnalysisWorker?.() ?? (props.analysisBackend === 'v3'
+      backend:props.analysisBackend,
+      createWorker:()=>latest.current.createAnalysisWorker?.() ?? (props.analysisBackend !== 'v2'
         ? new Worker(new URL('./analysis-v3-worker.ts', import.meta.url), { type: 'module' })
         : new Worker(new URL('./analysis-worker.ts', import.meta.url), { type: 'module' })),
       includeAuthorAnalysis:true,shareResults:true,delay:20,

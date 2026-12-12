@@ -103,7 +103,7 @@ component names and resolve to the same component. The new package also exposes
 
 ## Analysis Worker
 
-Private analysis defaults to V2. Set `analysisBackend="v3"` to try the V3 Worker with embedded Wasm. Changing backends disposes the previous Worker and reanalyzes the current source. If the browser blocks Wasm, the Worker falls back to V2. A custom `createAnalysisWorker` takes precedence. Hosts that already compile the preview can pass `analysis` directly and use `null` while a result is pending.
+Private analysis prefers V3 with embedded Wasm, including the main-thread path when a Worker cannot start. Set `analysisBackend="v2"` to force JavaScript. Changing backends disposes the previous Worker and reanalyzes the current source. If the browser blocks Wasm, the Worker falls back to V2. A custom `createAnalysisWorker` takes precedence. Hosts that already compile the preview can pass `analysis` directly and use `null` while a result is pending.
 
 The editor runs analysis in a standalone browser Worker, emitted as
 `dist/assets/analysis-worker-*.js`. The Worker bundle includes the engine code

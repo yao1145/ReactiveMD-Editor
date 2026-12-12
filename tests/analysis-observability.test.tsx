@@ -119,11 +119,11 @@ describe('analysis observer boundary',()=>{
       hosts.push(host);
       const root = createRoot(host);
       roots.push(root);
-      const render = (backend: 'v2' | 'v3', shared = false) => act(async () => {
+      const render = (backend?: 'v2' | 'v3', shared = false) => act(async () => {
         root.render(<ReactiveMarkdownCodeEditor value={SOURCE} onChange={() => {}}
           analysisBackend={backend} analysis={shared ? null : undefined} />);
       });
-      await render('v3');
+      await render();
       await vi.waitFor(() => expect(workers.some(item => item.url.includes('analysis-v3-worker'))).toBe(true));
       const first = workers.find(item => item.url.includes('analysis-v3-worker'))!;
       await render('v2');
