@@ -1,6 +1,6 @@
 {
   "name": "reactive-md-editor",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "CodeMirror 6 source editor for Reactive MD documents.",
   "keywords": [
     "markdown",
@@ -57,7 +57,7 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "reactive-md": "^0.10.0"
+    "reactive-md": "^0.10.2"
   },
   "peerDependenciesMeta": {
     "react-dom": {
@@ -82,7 +82,7 @@
     "jsdom": "26.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "reactive-md": "file:vendor/reactive-md-0.10.1-e051f43cc517.tgz",
+    "reactive-md": "file:vendor/reactive-md-0.10.2-b0753ec09329.tgz",
     "typescript": "7.0.2",
     "vite": "8.3.5",
     "vitest": "5.0.5"

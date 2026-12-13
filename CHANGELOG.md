@@ -2,6 +2,10 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.3.2 (unreleased)
+
+The analysis Worker prefers the Wasm front end. Its engine is pinned to the same candidate as the Demo. The engine peer now starts at 0.10.2.
+
 ## 0.3.1 (2026-12-07)
 
 The editor requires the `reactive-md@^0.10.0` engine peer and is verified

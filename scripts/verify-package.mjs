@@ -28,7 +28,7 @@ writeFileSync(join(consumer,'package.json'),JSON.stringify({private:true,type:'m
   '@types/react':pkg.devDependencies['@types/react'],'@types/react-dom':pkg.devDependencies['@types/react-dom'],
   typescript:pkg.devDependencies.typescript,
 }}));
-run([process.env.npm_execpath,'install','--ignore-scripts','--no-audit','--no-fund'],consumer);
+run([process.env.npm_execpath,'install','--strict-peer-deps','--ignore-scripts','--no-audit','--no-fund'],consumer);
 writeFileSync(join(consumer,'smoke.mjs'), `
 import assert from 'node:assert/strict';
 import {createElement} from 'react';

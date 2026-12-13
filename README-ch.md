@@ -8,6 +8,8 @@
 `reactive-md-editor@0.3.1` 与 `reactive-md@0.10.1` 配套，声明的引擎
 peer 范围为 `^0.10.0`。
 
+当前源码为未发布的 0.3.2 候选，与 0.10.2 引擎配套，peer 为 `^0.10.2`。下方 npm 安装示例使用已发布的版本。
+
 ## 安装
 
 一起安装编辑器和配套引擎。
@@ -16,8 +18,7 @@ peer 范围为 `^0.10.0`。
 npm install reactive-md-editor@0.3.1 reactive-md@0.10.1 react@^19.0.0 react-dom@^19.0.0
 ```
 
-`reactive-md` 是 peer dependency，范围为 `^0.10.0`，覆盖 0.10.0 及之后的 0.10
-版本。需要 React 19；`react-dom` 是可选 peer；Node 版本要求 22.12 或更高。
+已发布的 0.3.1 声明引擎 peer 为 `^0.10.0`。需要 React 19；`react-dom` 是可选 peer；Node 版本要求 22.12 或更高。
 
 编辑器已内置 CodeMirror，因此不要单独安装 CodeMirror 包。
 
@@ -111,12 +112,12 @@ chunk。如果发出的 Worker 仍包含未解析的包导入，打包消费者�
 
 ## 开发
 
-开发环境使用 `vendor/` 下的 `reactive-md@0.10.1` 候选 tarball 构建 Worker。依赖路径包含
-SHA-256 前缀，`package-lock.json` 记录完整的 npm 完整性值。该候选与 0.3.1 的 peer
+开发环境使用 `vendor/` 下的 `reactive-md@0.10.2` 候选 tarball 构建 Worker。依赖路径包含
+SHA-256 前缀，`package-lock.json` 记录完整的 npm 完整性值。该候选与 0.3.2 的 peer
 范围一致。
 
 ```bash
-npm ci
+npm ci --strict-peer-deps
 npm run check
 ```
 
@@ -127,7 +128,7 @@ npm run check
 ## 发布
 
 1. 准备发布时，将 `devDependencies.reactive-md` 指向目标引擎 tarball 的内容哈希
-   文件名，并刷新 lockfile。0.3.1 发行版与 `reactive-md@0.10.1` 配套。
+   文件名，并刷新 lockfile。0.3.2 发行版与 `reactive-md@0.10.2` 配套。
 2. 运行 `npm run notices`。Worker 打包了引擎代码，因此
    `THIRD_PARTY_NOTICES.md` 必须对应稳定引擎。
 3. 在干净安装的环境下运行 `npm run check`。发布工作流还会接着运行
@@ -136,7 +137,7 @@ npm run check
 4. 从引擎仓库发布。若使用已经验证并绑定到引擎提交的 tarball，在引擎发布工作流中
    启用 `use_verified_release`。将 npm 完整性与锁定的 tarball 核对。如果哈希有差异，
    使用 npm 上的包更新 `vendor/` 和 lockfile，再重跑编辑器检查。
-5. 再使用 **Publish npm package** 工作流发布 `reactive-md-editor@0.3.1`，正式版本
+5. 再使用 **Publish npm package** 工作流发布 `reactive-md-editor@0.3.2`，正式版本
    选择 `dist_tag=latest`。工作流在发布新的编辑器版本前确认 registry 上存在
    对应的引擎版本，并校验 lockfile 候选完整性与 npm 上已发布引擎包一致。
 
