@@ -39,7 +39,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out the selected ref
         uses: actions/checkout@v7
@@ -171,12 +171,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 30); do
+          # Registry processing can exceed five minutes; poll for up to 20 minutes.
+          for attempt in $(seq 1 120); do
             if npm view "reactive-md-editor@$VERSION" version dist.integrity dist.tarball --json --prefer-online --fetch-retries=0 --fetch-timeout=15000; then
               npm view reactive-md-editor dist-tags --json --prefer-online
               exit 0
             fi
-            echo "Waiting for npm processing ($attempt/30)"
+            echo "Waiting for npm processing ($attempt/120)"
             sleep 10
           done
           echo "npm accepted the upload but the version is still unavailable; inspect registry processing before retrying publication" >&2
