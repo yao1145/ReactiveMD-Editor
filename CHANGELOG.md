@@ -2,9 +2,13 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
-## 0.3.2 (unreleased)
+## 0.4.0 (2026-12-13)
 
-The analysis Worker prefers the Wasm front end. Its engine is pinned to the same candidate as the Demo. The engine peer now starts at 0.10.2.
+The analysis Worker prefers the Rust/Wasm compiler V3 front end and keeps an
+explicit JavaScript fallback. V3 analysis is isolated, and the Worker and
+exports are packaged relocatable, so existing editor integrations keep working.
+The editor requires the `reactive-md@^0.11.0` engine peer and is verified
+against the 0.11.0 candidate. The editor API is unchanged.
 
 ## 0.3.1 (2026-12-07)
 

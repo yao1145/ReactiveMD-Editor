@@ -82,7 +82,7 @@ packed-consumer check verifies both emitted Worker assets.
 
 ## Analysis observability
 
-`ReactiveMarkdownCodeEditor` accepts an optional `observer` prop of type `LocalObserver` from `reactive-md/observability`. Its private analysis scheduler forwards diagnostics and Worker trace events to `onDiagnostic` and `onTrace`. Changing the observer recreates the scheduler and its Worker. Keep the reference stable across renders. The engine peer requirement is `^0.10.0`. CodeMirror preserves the engine's `error` and `warning` severities.
+`ReactiveMarkdownCodeEditor` accepts an optional `observer` prop of type `LocalObserver` from `reactive-md/observability`. Its private analysis scheduler forwards diagnostics and Worker trace events to `onDiagnostic` and `onTrace`. Changing the observer recreates the scheduler and its Worker. Keep the reference stable across renders. The engine peer requirement is `^0.11.0`. CodeMirror preserves the engine's `error` and `warning` severities.
 
 ## Layout rules
 
