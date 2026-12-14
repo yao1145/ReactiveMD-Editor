@@ -8,14 +8,14 @@
 `reactive-md-editor@0.4.0` 与 `reactive-md@0.11.0` 配套，声明的引擎
 peer 范围为 `^0.11.0`。
 
-当前源码构建 0.4.0 发行版，与 0.11.0 引擎配套，peer 为 `^0.11.0`。下方 npm 安装示例使用已发布的版本。
+当前源码构建本地 0.4.0 候选包，与 0.11.1 引擎配套，peer 为 `^0.11.1`。下方 npm 安装的是已发布的编辑器，不包含本地 P4 增强。
 
 ## 安装
 
 一起安装编辑器和配套引擎。
 
 ```bash
-npm install reactive-md-editor@0.4.0 reactive-md@0.11.0 react@^19.0.0 react-dom@^19.0.0
+npm install reactive-md-editor@0.4.0 reactive-md@0.11.1 react@^19.0.0 react-dom@^19.0.0
 ```
 
 已发布的 0.4.0 声明引擎 peer 为 `^0.11.0`。需要 React 19；`react-dom` 是可选 peer；Node 版本要求 22.12 或更高。
@@ -119,7 +119,7 @@ const request = { documentKey, revision, source, optionsKey: localCompileOptions
 
 即使文本相同，编辑器也会忽略其他文档或旧修订的结果。省略两处修订号时，沿用原来的源码与配置校验。私有 Worker 自动追踪每次编辑。位置使用原始字符串的 UTF-16 偏移，跳转目标不能拆开 CRLF 或代理对。
 
-使用 P4 引擎候选包时，传入与预览一致的 `compileOptions.documentExpressions`。例如宿主声明折扣函数后，输入 `{{ dis` 可看到 `discount(price: number, rate: number): number`，按 Tab 将光标放进括号。当前参数带下划线，作者面板列出宿主声明版本和所有调用点。将函数写成 `discount(price)` 时，如果能唯一定位 `rate` 绑定，可一键补入参数。编辑器在写入前重新校验诊断；一次撤销可还原修改。重命名遇到冲突时会保留原文。与已发布的 0.11.0 版配合时，普通作者功能仍可使用，新增服务需要 P4 引擎。
+使用 本地编辑器和 0.11.1 引擎时，传入与预览一致的 `compileOptions.documentExpressionsV2`。例如宿主声明折扣函数后，输入 `{{ dis` 可看到 `discount(price: number, rate: number): number`，按 Tab 将光标放进括号。当前参数带下划线，作者面板列出宿主声明版本和所有调用点。将函数写成 `discount(price)` 时，如果能唯一定位 `rate` 绑定，可一键补入参数。编辑器在写入前重新校验诊断；一次撤销可还原修改。重命名遇到冲突时会保留原文。搭配引擎 0.11.0 时，请使用已发布的编辑器进行普通编辑。
 
 将环境变量 `RMD_EDITOR_PEER_ARCHIVE` 设为旧版引擎压缩包路径，执行 `npm run test:package`，可验证编辑器产物与旧版的兼容性。
 
@@ -132,7 +132,7 @@ const request = { documentKey, revision, source, optionsKey: localCompileOptions
 
 ## 开发
 
-开发环境使用 `vendor/` 下的 `reactive-md@0.11.0` 候选 tarball 构建 Worker。依赖路径包含
+开发环境使用 `vendor/` 下的 `reactive-md@0.11.1` 候选 tarball 构建 Worker。依赖路径包含
 SHA-256 前缀，`package-lock.json` 记录完整的 npm 完整性值。该候选与 0.4.0 的 peer
 范围一致。
 

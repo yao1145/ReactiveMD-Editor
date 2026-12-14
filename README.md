@@ -9,14 +9,14 @@ optional preview slot.
 `reactive-md-editor@0.4.0` pairs with `reactive-md@0.11.0` and declares
 the engine peer `^0.11.0`.
 
-This checkout builds the 0.4.0 release against engine 0.11.0 (peer `^0.11.0`). The npm command below installs the published pair.
+This checkout builds a local 0.4.0 candidate against engine 0.11.1 (peer `^0.11.1`). The npm command below installs the published editor, not these local P4 enhancements.
 
 ## Install
 
 Install the editor and its engine together.
 
 ```bash
-npm install reactive-md-editor@0.4.0 reactive-md@0.11.0 react@^19.0.0 react-dom@^19.0.0
+npm install reactive-md-editor@0.4.0 reactive-md@0.11.1 react@^19.0.0 react-dom@^19.0.0
 ```
 
 In the published 0.4.0 package, the engine peer is `^0.11.0`. React 19 is required, `react-dom` is an optional
@@ -134,7 +134,7 @@ const request = { documentKey, revision, source, optionsKey: localCompileOptions
 
 An envelope from another revision or document is ignored, even when the text matches. Hosts omitting both revision fields keep the original text/options check. The private Worker tracks each edit automatically. Source offsets use the original UTF-16 string; a jump inside CRLF or a surrogate pair is rejected.
 
-With the P4 engine candidate, pass the preview's negotiated `compileOptions.documentExpressions`. Typing `{{ dis` suggests `discount(price: number, rate: number): number` when the host has declared it. Tab places the caret inside the call. The current argument is underlined; the authoring panel shows the host version and every call site. For `discount(price)`, a unique `rate` binding allows a one-step repair. The editor rechecks the diagnostic before applying it. A conflicting name blocks rename. Existing 0.11.0 peers keep standard authoring without the P4 helpers.
+With the local editor and engine 0.11.1, pass the preview's negotiated `compileOptions.documentExpressionsV2`. Typing `{{ dis` suggests `discount(price: number, rate: number): number` when the host has declared it. Tab places the caret inside the call. The current argument is underlined; the authoring panel shows the host version and every call site. For `discount(price)`, a unique `rate` binding allows a one-step repair. The editor rechecks the diagnostic before applying it. A conflicting name blocks rename. Use the published editor for standard authoring on 0.11.0.
 
 Run `npm run test:package` with `RMD_EDITOR_PEER_ARCHIVE` set to an earlier engine tarball to verify the built editor against that peer.
 
@@ -149,7 +149,7 @@ for the directory map and import rules, or
 ## Development
 
 The development install resolves the engine from the content-addressed
-`reactive-md@0.11.0` candidate tarball in `vendor/`. The dependency path includes
+`reactive-md@0.11.1` candidate tarball in `vendor/`. The dependency path includes
 the SHA-256 prefix, and `package-lock.json` records the full npm integrity value.
 The tarball is a development dependency used to build the Worker and matches the
 0.4.0 peer range.
