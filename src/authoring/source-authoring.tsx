@@ -29,6 +29,9 @@ import type { EditorEdit, EditorSelection } from '../contracts/types';
 import { useEditorLocale } from '../localization/locale';
 import { SourcePositionIndex } from './source-positions';
 import type { EditorSurface } from '../contracts/surface';
+import type { Diagnostic } from 'reactive-md/authoring';
+import { localQuickFixForDiagnostic, localSignatureAt } from './language-services';
+import { quickFixLabel, verifiedQuickFix } from './quick-fixes';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -53,6 +56,7 @@ function isComposingEvent(event: { isComposing?: boolean; keyCode?: number }): b
 export interface AuthoringPanelProps {
   source: string;
   analysis: AuthorAnalysis;
+  diagnostics?: readonly Diagnostic[];
   /** Latest successful document, used for binding value types. */
   bindingDocument: LocalDocument | null;
   /** Same compile options as the preview; analysis, completion, rename and format follow them. */
@@ -69,6 +73,7 @@ export interface AuthoringPanelProps {
 export function AuthoringPanel({
   source,
   analysis,
+  diagnostics = analysis.diagnostics,
   bindingDocument,
   compileOptions,
   editorSurface,
@@ -89,6 +94,8 @@ export function AuthoringPanel({
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [bindingPage, setBindingPage] = useState(0);
   const [locationPage, setLocationPage] = useState(0);
+  const [functionPage, setFunctionPage] = useState(0);
+  const [selectedFunction, setSelectedFunction] = useState<string>();
   const size = pageSize === undefined ? Infinity : Math.max(1, Math.floor(pageSize) || 50);
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -127,6 +134,18 @@ export function AuthoringPanel({
     () => bindingAtOffset(analysis.bindings, offset),
     [analysis.bindings, offset],
   );
+  const signature = useMemo(() => localSignatureAt(analysis, offset), [analysis, offset]);
+  useEffect(() => {
+    if (signature) {
+      setSelectedFunction(signature.declaration.name);
+      setFunctionPage(Math.floor(signature.declaration.calls.indexOf(signature.call) / size));
+    }
+  }, [signature?.call, size]);
+  const activeFunction = analysis.functions?.find(fn => fn.name === selectedFunction) ?? analysis.functions?.[0];
+  const issues = useMemo(() => diagnostics.flatMap(diagnostic => {
+    const fix = localQuickFixForDiagnostic(source, analysis, diagnostic);
+    return fix || localSignatureAt(analysis, diagnostic.range.start) ? [{diagnostic,fix}] : [];
+  }), [analysis,diagnostics,source]);
 
   useEffect(() => {
     if (caret) setSelectedName(caret.binding.name);
@@ -173,7 +192,7 @@ export function AuthoringPanel({
     const start = clamp(item.range.start, 0, source.length);
     const end = clamp(item.range.end, start, source.length);
     const value = source.slice(0, start) + item.insertText + source.slice(end);
-    const caretOffset = start + item.insertText.length;
+    const caretOffset = start + (item.cursorOffset ?? item.insertText.length);
     setCompletionOpen(false);
     onEdit({ value, selection: { start: caretOffset, end: caretOffset } });
   }, [disabled, onEdit, source]);
@@ -314,6 +333,8 @@ export function AuthoringPanel({
   const locationPages = Math.max(1, Math.ceil(locations.length / size));
   const shownBindingPage = Math.min(bindingPage, bindingPages - 1);
   const shownLocationPage = Math.min(locationPage, locationPages - 1);
+  const functionPages = Math.max(1, Math.ceil((activeFunction?.calls.length ?? 0) / size));
+  const shownFunctionPage = Math.min(functionPage, functionPages - 1);
   const pager = (page: number, pages: number, change: (page: number) => void) => pages > 1 ? <div className="authoring-pagination">
     <button type="button" disabled={page === 0} onClick={() => change(page - 1)} aria-label={locale === 'zh' ? '上一页' : 'Previous page'}>←</button>
     <span aria-live="polite">{page + 1} / {pages}</span>
@@ -397,6 +418,41 @@ export function AuthoringPanel({
       ) : null}
 
       <div className="authoring-body">
+        {activeFunction ? <div className="authoring-row" data-function={activeFunction.name}>
+          <span className="authoring-label">{copy.hostFunction} · v{activeFunction.version} · {activeFunction.protocol}</span>
+          {analysis.functions!.length > 1 ? <div className="authoring-binding-list">
+            {analysis.functions!.map(fn => <button key={fn.name} type="button" className="authoring-binding-chip"
+              aria-pressed={fn === activeFunction}
+              onClick={() => { setSelectedFunction(fn.name); setFunctionPage(0); }}>{fn.name}</button>)}
+          </div> : null}
+          <code className="authoring-signature">{activeFunction.signature}</code>
+          {activeFunction.dependencies.length > 0 ? <span>{copy.captures}: {activeFunction.dependencies.join(', ')}</span> : null}
+          <div className="authoring-locations">
+            {pageSlice(activeFunction.calls, shownFunctionPage).map(({nameRange:range}) => {
+              const position = sourcePositions.position(range.start);
+              return <button key={range.start} type="button" className="authoring-location is-reference"
+                data-function-location={range.start} title={copy.locateTitle} disabled={disabled}
+                onClick={() => onLocate(range)}>{copy.reference} {copy.position(position.line,position.column)}</button>;
+            })}
+          </div>
+          {pager(shownFunctionPage,functionPages,setFunctionPage)}
+        </div> : null}
+        {issues.slice(0,size).map(({diagnostic,fix},i) => {
+          const position = sourcePositions.position(diagnostic.range.start);
+          return <div className="authoring-row" key={i} data-authoring-diagnostic={diagnostic.code}>
+            <span>{diagnostic.message}</span>
+            <div className="authoring-locations">
+              <button type="button" className="authoring-location" title={copy.locateTitle} disabled={disabled}
+                onClick={()=>onLocate(diagnostic.range)}>{copy.position(position.line,position.column)}</button>
+              {fix ? <button type="button" className="authoring-button" data-authoring-fix={fix.kind} disabled={disabled}
+                onClick={()=>{
+                  if (disabled || inputSurface.read().value !== source) return;
+                  const edit=verifiedQuickFix(source,compileOptions,diagnostic,fix);
+                  if (edit) onEdit(edit);
+                }}>{quickFixLabel(locale,fix)}</button> : null}
+            </div>
+          </div>;
+        })}
         <p className="authoring-caret" data-binding-caret={caret?.binding.name ?? ''}>
           <span className="authoring-label">{copy.caretLabel}</span>
           {caret ? (

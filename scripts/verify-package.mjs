@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -20,7 +20,11 @@ const pkg=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
 for (const specifier of ['.', './codemirror', './commands', './styles.css', './codemirror/styles.css', './package.json']) {
   assert.ok(Object.hasOwn(pkg.exports, specifier), `Stable editor package entry was removed: ${specifier}`);
 }
-const vendor=join(root,pkg.devDependencies['reactive-md'].slice(5));
+// Opt into the same packed-consumer checks against a previous engine peer.
+// The editor archive and its bundled Worker assets are always the current build.
+const vendor=process.env.RMD_EDITOR_PEER_ARCHIVE
+  ? resolve(root,process.env.RMD_EDITOR_PEER_ARCHIVE)
+  : join(root,pkg.devDependencies['reactive-md'].slice(5));
 writeFileSync(join(consumer,'package.json'),JSON.stringify({private:true,type:'module',dependencies:{
   'reactive-md': 'file:'+vendor.replaceAll('\\','/'),
   'reactive-md-editor':'file:'+join(consumer,archive.filename).replaceAll('\\','/'),

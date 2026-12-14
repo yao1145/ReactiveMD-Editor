@@ -1,4 +1,4 @@
-.rmd-cm6 .cm-tooltip:is(.rmd-source-completions, .cm-tooltip-lint, :has(> .rmd-component-hover, > .cm-tooltip-lint)) {
+.rmd-cm6 .cm-tooltip:is(.rmd-source-completions, .cm-tooltip-lint, :has(> .rmd-component-hover, > .cm-tooltip-lint, > .rmd-function-signature)) {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -72,10 +72,35 @@
 }
 
 .rmd-cm6 .rmd-source-completions .cm-completionDetail {
-  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--ink-soft);
   font-style: normal;
+}
+
+.rmd-cm6 .cm-editor:not(.cm-focused) .cm-tooltip:has(> .rmd-function-signature),
+.rmd-cm6 .is-composing .cm-tooltip:has(> .rmd-function-signature) {
+  display: none;
+}
+
+.rmd-cm6 .rmd-function-signature {
+  max-inline-size: min(30rem, calc(100vw - 32px));
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+  font: var(--text-xs)/var(--leading-normal) var(--font-sans);
+  color: var(--ink-soft);
+}
+
+.rmd-cm6 .rmd-function-signature code {
+  font: var(--text-sm)/var(--leading-normal) var(--font-mono);
+  color: var(--ink);
+}
+
+.rmd-cm6 .rmd-function-signature strong {
+  color: var(--focus);
+  background: var(--blue-soft);
+  text-decoration: underline;
 }
 
 .rmd-cm6 .rmd-component-hover {

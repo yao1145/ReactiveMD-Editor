@@ -17,6 +17,10 @@ interface AuthoringCopy {
   dynamicAttribute: string;
   attributeDefault: (value: string) => string;
   kinds: Record<AuthorCompletion['kind'], string>;
+  hostFunction: string;
+  parameter: (index: number, total: number) => string;
+  fixes: Record<import('reactive-md/authoring').AuthorQuickFix['kind'], string>;
+  captures: string;
   bindingsLabel: string;
   noBindings: string;
   caretLabel: string;
@@ -50,7 +54,7 @@ const ENGLISH: AuthoringCopy = {
   format: 'Format',
   formatTitle: 'Normalise spacing inside recognised Reactive MD tags',
   suggestions: 'Suggest',
-  suggestionsTitle: 'Show tag, attribute and binding suggestions (Ctrl+Space)',
+  suggestionsTitle: 'Suggest tags, attributes, bindings and functions (Ctrl+Space)',
   completionLabel: 'Source suggestions',
   completionEmpty: 'No suggestions at this position.',
   completionCount: (count) => `${count} suggestion${count === 1 ? '' : 's'}`,
@@ -59,7 +63,14 @@ const ENGLISH: AuthoringCopy = {
   diagnosticSeverity: { error: 'Error', warning: 'Warning' },
   dynamicAttribute: 'accepts expressions',
   attributeDefault: (value) => `default ${value}`,
-  kinds: { tag: 'Tag', attribute: 'Attribute', binding: 'Binding', value: 'Value' },
+  kinds: { tag: 'Tag', attribute: 'Attribute', binding: 'Binding', value: 'Value', function: 'Function' },
+  hostFunction: 'Host function',
+  captures: 'Reads',
+  parameter: (index, total) => index > total ? 'Extra argument ' + index : 'Argument ' + index + ' of ' + total,
+  fixes: {
+    'insert-argument': 'Insert argument', 'remove-argument': 'Remove extra argument',
+    'unquote-number': 'Use number', 'rename-attribute': 'Rename attribute',
+  },
   bindingsLabel: 'Bindings',
   noBindings: 'No bindings in this source.',
   caretLabel: 'At caret',
@@ -101,7 +112,7 @@ const CHINESE: AuthoringCopy = {
   format: '格式化',
   formatTitle: '整理已识别 Reactive MD 标签内的空白',
   suggestions: '补全',
-  suggestionsTitle: '显示标签、属性与绑定建议（Ctrl+Space）',
+  suggestionsTitle: '显示标签、属性、绑定和函数建议（Ctrl+Space）',
   completionLabel: '源码补全建议',
   completionEmpty: '当前位置没有补全建议。',
   completionCount: (count) => `${count} 条建议`,
@@ -110,7 +121,14 @@ const CHINESE: AuthoringCopy = {
   diagnosticSeverity: { error: '错误', warning: '警告' },
   dynamicAttribute: '支持表达式',
   attributeDefault: (value) => `默认 ${value}`,
-  kinds: { tag: '标签', attribute: '属性', binding: '绑定', value: '值' },
+  kinds: { tag: '标签', attribute: '属性', binding: '绑定', value: '值', function: '函数' },
+  hostFunction: '宿主函数',
+  captures: '读取',
+  parameter: (index, total) => index > total ? '多余的第 ' + index + ' 个参数' : '第 ' + index + ' 个参数，共 ' + total + ' 个',
+  fixes: {
+    'insert-argument': '补入参数', 'remove-argument': '移除多余参数',
+    'unquote-number': '改为数字', 'rename-attribute': '更正属性名',
+  },
   bindingsLabel: '绑定',
   noBindings: '源码中没有绑定。',
   caretLabel: '光标位置',

@@ -217,6 +217,12 @@
     min-width: 0;
   }
 
+  .authoring-signature,
+  [data-authoring-diagnostic],
+  [data-function] .authoring-label {
+    overflow-wrap: anywhere;
+  }
+
   .authoring-binding-list {
     display: flex;
     flex-wrap: wrap;

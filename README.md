@@ -118,6 +118,26 @@ and Worker trace events. The component calls `onDiagnostic` for each delivered
 diagnostic and `onTrace` for scheduler and Worker events. Replacing the observer
 recreates the analysis scheduler.
 
+### Shared analysis and function signatures
+
+Capture the document key, source revision, raw text and `localCompileOptionsKey(options)` from `reactive-md` **when dispatching**. Increase the revision on edits, undo and document changes. Pass `null` while pending, and only pass diagnostics from the same revision.
+
+```tsx
+const request = { documentKey, revision, source, optionsKey: localCompileOptionsKey(options) };
+// Capture request when dispatching, then use: result = { ...request, analysis }.
+<ReactiveMarkdownEditor
+  value={source} onChange={onChange} compileOptions={options}
+  documentKey={documentKey} sourceRevision={revision}
+  analysis={result} diagnostics={currentDiagnostics}
+/>
+```
+
+An envelope from another revision or document is ignored, even when the text matches. Hosts omitting both revision fields keep the original text/options check. The private Worker tracks each edit automatically. Source offsets use the original UTF-16 string; a jump inside CRLF or a surrogate pair is rejected.
+
+With the P4 engine candidate, pass the preview's negotiated `compileOptions.documentExpressions`. Typing `{{ dis` suggests `discount(price: number, rate: number): number` when the host has declared it. Tab places the caret inside the call. The current argument is underlined; the authoring panel shows the host version and every call site. For `discount(price)`, a unique `rate` binding allows a one-step repair. The editor rechecks the diagnostic before applying it. A conflicting name blocks rename. Existing 0.11.0 peers keep standard authoring without the P4 helpers.
+
+Run `npm run test:package` with `RMD_EDITOR_PEER_ARCHIVE` set to an earlier engine tarball to verify the built editor against that peer.
+
 ## Source layout
 
 `src/` groups code by responsibility: `contracts`, `authoring`, `components`,

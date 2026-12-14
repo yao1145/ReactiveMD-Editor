@@ -1,8 +1,9 @@
 import {acceptCompletion, autocompletion, completionKeymap, completionStatus, pickedCompletion, type Completion, type CompletionResult, type CompletionSection, type CompletionSource} from '@codemirror/autocomplete';
 import {isolateHistory} from '@codemirror/commands';
-import {Prec, type EditorState} from '@codemirror/state';
-import {activateHover, closeHoverTooltip, hoverTooltip, keymap, type EditorView} from '@codemirror/view';
-import {createLocalAuthoringLookup, type AuthorAnalysis, type LocalCompileOptions, type LocalTagAuthoring} from 'reactive-md/authoring';
+import {Prec, StateEffect, StateField, type StateEffectType, type EditorState} from '@codemirror/state';
+import {activateHover, closeHoverTooltip, hoverTooltip, keymap, showTooltip, type Tooltip, type EditorView} from '@codemirror/view';
+import {createLocalAuthoringLookup, type AuthorAnalysis, type AuthorSignatureHelp, type LocalCompileOptions, type LocalTagAuthoring} from 'reactive-md/authoring';
+import {localSignatureAt} from '../authoring/language-services';
 import type {EditorLocale} from '../contracts/types';
 import {AUTHORING_COPY} from '../localization/source-authoring-copy';
 import {isSourceRange,type SourceCoordinates} from './source-coordinates';
@@ -13,21 +14,46 @@ interface AssistanceOptions {
   compileOptions?: LocalCompileOptions;
   coordinates(state: EditorState): SourceCoordinates;
   analysis(source: string): AuthorAnalysis | undefined;
+  analysisChanged: StateEffectType<null>;
 }
 
-function applyText(text: string, suffix: string, current: (view:EditorView)=>boolean): Completion['apply'] {
+function applyText(text: string, suffix: string, current: (view:EditorView)=>boolean, cursorOffset?:number): Completion['apply'] {
   return (view, completion, from, to) => {
     if (view.state.readOnly || view.compositionStarted || !current(view)) return;
     const end = view.state.sliceDoc(to, to + suffix.length) === suffix ? to + suffix.length : to;
     const insert = text.replace(/\r\n|\r/g, '\n');
     view.dispatch({
       changes: {from, to: end, insert},
-      selection: {anchor: from + insert.length},
+      selection: {anchor: from + (cursorOffset ?? insert.length)},
       annotations: [pickedCompletion.of(completion), isolateHistory.of('full')],
       userEvent: 'input.complete',
       scrollIntoView: true,
     });
   };
+}
+
+function signatureHelp(doc:Document, help:AuthorSignatureHelp, locale:EditorLocale):HTMLElement {
+  const {declaration:fn,activeParameter} = help;
+  const copy = AUTHORING_COPY[locale];
+  const dom = doc.createElement('div');
+  dom.className = 'rmd-function-signature';
+  dom.setAttribute('role','status');
+  const code = doc.createElement('code');
+  code.append(fn.name + '(');
+  fn.parameters.forEach((parameter,i) => {
+    if (i) code.append(', ');
+    const token = doc.createElement(i === activeParameter ? 'strong' : 'span');
+    token.textContent = parameter.name + ': ' + parameter.kind;
+    code.append(token);
+  });
+  code.append('): ' + fn.result);
+  const detail = doc.createElement('div');
+  const notes = [copy.hostFunction + ' · v' + fn.version];
+  if (activeParameter !== null) notes.push(copy.parameter(activeParameter + 1, fn.parameters.length));
+  if (fn.dependencies.length) notes.push(copy.captures + ': ' + fn.dependencies.join(', '));
+  detail.textContent = notes.join(' · ');
+  dom.append(code,detail);
+  return dom;
 }
 
 // Skip a full authoring parse for ordinary prose during automatic completion.
@@ -175,8 +201,8 @@ export function createSourceAssistance(options: AssistanceOptions) {
           options: items.map(item => {
             const completion: Completion = {
               label: item.label,
-              detail: copy.kinds[item.kind],
-              apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end)), current),
+              detail: item.kind === 'function' ? item.detail : copy.kinds[item.kind],
+              apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end)), current, item.cursorOffset),
             };
             if (item.kind === 'attribute') {
               // Macro parameters and output bindings have no schema kind.
@@ -211,6 +237,27 @@ export function createSourceAssistance(options: AssistanceOptions) {
   });
   const completionKeys = Prec.highest(keymap.of(completionKeymap.filter(binding => binding.key !== 'Enter')));
 
+  const dismissSignature = StateEffect.define<null>();
+  // Reuse the Worker index. A caret move must not recompile a document or
+  // run a second parser in CodeMirror, including during unfinished calls.
+  const signature = StateField.define<Tooltip|null>({
+    create: () => null,
+    update(previous,tr) {
+      if (tr.docChanged || tr.effects.some(e=>e.is(dismissSignature))) return null;
+      if (!tr.selection && !tr.effects.some(e=>e.is(options.analysisChanged))) return previous;
+      const selection = tr.newSelection;
+      if (selection.ranges.length !== 1 || !selection.main.empty) return null;
+      const model = coordinates(tr.startState);
+      const current = analysis(model.source);
+      if (!current?.functions) return null;
+      const pos = selection.main.head;
+      const help = localSignatureAt(current, model.toSource(pos));
+      if (!help) return null;
+      return {pos, above:true, create:view=>({dom:signatureHelp(view.dom.ownerDocument,help,locale)})};
+    },
+    provide: field => showTooltip.from(field),
+  });
+
   function tagAt(state: EditorState, pos: number, side: -1 | 1) {
     const model = coordinates(state);
     const offset = model.toSource(pos);
@@ -233,7 +280,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
   }, {hideOnChange: true});
 
   return {
-    extension: [completion, completionKeys, hover],
+    extension: [completion, completionKeys, hover, signature],
     cancel, reset, destroy: reset,
     accept(view: EditorView) {
       if (view.compositionStarted || view.state.readOnly) return false;
@@ -258,6 +305,10 @@ export function createSourceAssistance(options: AssistanceOptions) {
       return true;
     },
     dismissHelp(view: EditorView) {
+      if (view.state.field(signature, false)) {
+        view.dispatch({effects:dismissSignature.of(null)});
+        return true;
+      }
       if (!view.state.field(hover.active, false)?.length) return false;
       view.dispatch({effects: closeHoverTooltip(hover)});
       return true;

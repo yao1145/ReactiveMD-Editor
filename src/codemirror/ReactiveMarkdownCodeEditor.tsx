@@ -178,6 +178,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
       <EditorViewBar source={source} mode={currentView} onModeChange={changeView} sourceId={`${id}-source`} previewId={`${id}-preview`} hasPreview={hasPreview} allowSplit={allowSplit} toolbar={toolbar&&!locked}/>
     </div>
     {authoring?<div hidden={currentView==='preview'}><AuthoringPanel key={props.documentKey} source={source} analysis={analysis}
+      diagnostics={analysisCurrent?diagnostics:undefined}
       bindingDocument={props.document?.source===source?props.document:null}
       compileOptions={props.compileOptions} editorSurface={surface} pageSize={50} onEdit={applyEdit} onLocate={locate} disabled={locked||status.composing}/></div>:null}
   </div></EditorLocaleProvider>;

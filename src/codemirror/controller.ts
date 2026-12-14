@@ -8,6 +8,8 @@ import {searchKeymap} from '@codemirror/search';
 import {diagnosticCount,lintGutter,setDiagnostics,setDiagnosticsEffect} from '@codemirror/lint';
 import {closeCompletion} from '@codemirror/autocomplete';
 import type {AuthorAnalysis,Diagnostic,LocalCompileOptions} from 'reactive-md';
+import {localQuickFixForDiagnostic} from '../authoring/language-services';
+import {quickFixLabel,verifiedQuickFix} from '../authoring/quick-fixes';
 import type {EditorSurface} from '../contracts/surface';
 import type {EditorEdit,EditorLocale,EditorSelection as SourceSelection} from '../contracts/types';
 import {AUTHORING_COPY} from '../localization/source-authoring-copy';
@@ -201,6 +203,7 @@ export class CodeEditorController {
   private createAssistance(){
     if(this.options.authoring===false)return null;
     return createSourceAssistance({
+      analysisChanged,
       locale:this.options.locale,compileOptions:this.options.compileOptions,
       coordinates:state=>state.field(this.coordinates),
       analysis:source=>this.analysis?.model===this.model&&this.source===source?this.analysis.value:undefined,
@@ -337,7 +340,22 @@ export class CodeEditorController {
     this.pendingAnalysis=null;
     const model=this.model;
     this.analysis=value?{model,value}:null;
+    const owner=this.analysis;
+    const actions=(diagnostic:Diagnostic)=>{
+      if(!value||!this.assistance||this.view.state.readOnly)return;
+      const fix=localQuickFixForDiagnostic(source,value,diagnostic);
+      if(!fix||!isSourceRange(source,fix.range))return;
+      return [{
+        name:quickFixLabel(this.options.locale,fix),
+        apply:()=>{
+          if(this.disposed||this.composing||this.view.state.readOnly||this.model!==model||this.analysis!==owner)return;
+          const edit=verifiedQuickFix(source,this.options.compileOptions,diagnostic,fix);
+          if(edit&&this.model===model&&this.analysis===owner)this.edit(edit);
+        },
+      }];
+    };
     const lint = diagnostics.filter(diagnostic=>isSourceRange(source,diagnostic.range)).map(diagnostic => ({
+      actions: actions(diagnostic),
       from: model.toView(diagnostic.range.start),
       to: model.toView(diagnostic.range.end),
       severity: diagnostic.severity,

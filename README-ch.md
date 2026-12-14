@@ -103,6 +103,26 @@ chunk。如果发出的 Worker 仍包含未解析的包导入，打包消费者�
 组件对每条送达的诊断调用 `onDiagnostic`，对调度器和 Worker 事件调用 `onTrace`。
 更换 observer 会重建分析调度器。
 
+### 共享分析与函数签名
+
+在发出请求时保存文档标识、修订号、原始源码和 `reactive-md` 导出的 `localCompileOptionsKey(options)`。编辑、撤销和切换文档时递增修订号。等待期间传入 `null`，诊断与分析结果使用同一修订号。
+
+```tsx
+const request = { documentKey, revision, source, optionsKey: localCompileOptionsKey(options) };
+// 保存请求快照，收到分析结果后用它组装 result = { ...request, analysis }。
+<ReactiveMarkdownEditor
+  value={source} onChange={onChange} compileOptions={options}
+  documentKey={documentKey} sourceRevision={revision}
+  analysis={result} diagnostics={currentDiagnostics}
+/>
+```
+
+即使文本相同，编辑器也会忽略其他文档或旧修订的结果。省略两处修订号时，沿用原来的源码与配置校验。私有 Worker 自动追踪每次编辑。位置使用原始字符串的 UTF-16 偏移，跳转目标不能拆开 CRLF 或代理对。
+
+使用 P4 引擎候选包时，传入与预览一致的 `compileOptions.documentExpressions`。例如宿主声明折扣函数后，输入 `{{ dis` 可看到 `discount(price: number, rate: number): number`，按 Tab 将光标放进括号。当前参数带下划线，作者面板列出宿主声明版本和所有调用点。将函数写成 `discount(price)` 时，如果能唯一定位 `rate` 绑定，可一键补入参数。编辑器在写入前重新校验诊断；一次撤销可还原修改。重命名遇到冲突时会保留原文。与已发布的 0.11.0 版配合时，普通作者功能仍可使用，新增服务需要 P4 引擎。
+
+将环境变量 `RMD_EDITOR_PEER_ARCHIVE` 设为旧版引擎压缩包路径，执行 `npm run test:package`，可验证编辑器产物与旧版的兼容性。
+
 ## 源码结构
 
 `src/` 按职责分组：`contracts`、`authoring`、`components`、`mobile`、
