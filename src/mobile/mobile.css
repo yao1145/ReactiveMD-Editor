@@ -213,6 +213,13 @@
      not carry. */
 
   @media (max-width: 760px), (pointer: coarse) {
+    /* Apply before focus so iOS need not zoom the visual viewport. */
+    &.rmd-cm6 .cm-editor,
+    .editor-toolbar-search-input,
+    .authoring-rename-input {
+      font-size: max(16px, var(--text-sm, 14px));
+    }
+
     .editor-view-modes button {
       min-height: 44px;
       min-width: 44px;
