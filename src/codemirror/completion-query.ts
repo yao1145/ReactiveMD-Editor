@@ -70,7 +70,9 @@ export function createCompletionQuery(makeWorker = () =>
       unavailable = true;
       return;
     }
+    const current = worker;
     worker.onmessage = ({data}:MessageEvent<CompletionResponse>) => {
+      if (current !== worker) return;
       const job = active;
       if (!job || data?.id !== job.request.id) return;
       active = undefined;
@@ -81,6 +83,7 @@ export function createCompletionQuery(makeWorker = () =>
       postNext();
     };
     worker.onerror = worker.onmessageerror = () => {
+      if (current !== worker) return;
       unavailable = true;
       stopWorker();
       const job = active;

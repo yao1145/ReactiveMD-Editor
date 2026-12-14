@@ -17,10 +17,15 @@ export interface EditorAuthorAnalysis {
   source:string;
   optionsKey:string;
   analysis:AuthorAnalysis;
+  /** Echo the active editor's documentKey and sourceRevision from dispatch time. */
+  documentKey?:string|number;
+  revision?:number;
 }
 export interface ReactiveMarkdownCodeEditorProps extends ReactiveMarkdownEditorProps, MobileEditorProps {
   /** Undefined uses a private Worker. Null means the host's analysis is pending. */
   analysis?:EditorAuthorAnalysis|null;
+  /** Host generation for shared analysis. Increase on every edit, undo and document switch. */
+  sourceRevision?:number;
   onTransaction?(transaction:EditorTransaction):void;
   /** Private analysis prefers V3/Wasm; v2 forces JS. A custom Worker factory takes precedence. */
   analysisBackend?: 'v2' | 'v3';

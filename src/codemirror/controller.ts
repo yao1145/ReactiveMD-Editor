@@ -5,13 +5,13 @@ import {foldKeymap, foldService, syntaxHighlighting} from '@codemirror/language'
 import {sourceHighlightStyle} from './highlighting';
 import {markdown} from '@codemirror/lang-markdown';
 import {searchKeymap} from '@codemirror/search';
-import {lintGutter,setDiagnostics,setDiagnosticsEffect} from '@codemirror/lint';
+import {diagnosticCount,lintGutter,setDiagnostics,setDiagnosticsEffect} from '@codemirror/lint';
 import {closeCompletion} from '@codemirror/autocomplete';
 import type {AuthorAnalysis,Diagnostic,LocalCompileOptions} from 'reactive-md';
 import type {EditorSurface} from '../contracts/surface';
 import type {EditorEdit,EditorLocale,EditorSelection as SourceSelection} from '../contracts/types';
 import {AUTHORING_COPY} from '../localization/source-authoring-copy';
-import {SourceCoordinates,type SourceChange} from './source-coordinates';
+import {isSourceRange,SourceCoordinates,type SourceChange} from './source-coordinates';
 import {createSourceAssistance} from './source-assistance';
 import type {EditorTransaction} from './types';
 
@@ -21,6 +21,7 @@ const programmatic=Annotation.define<boolean>();
 export interface ControllerOptions {
   value:string;readOnly:boolean;disabled:boolean;label:string;locale:EditorLocale;placeholder?:string;id?:string;
   authoring?:boolean;compileOptions?:LocalCompileOptions;authoringOptionsKey?:string;
+  documentKey?:string|number;sourceRevision?:number;
   onChange(value:string,transaction:EditorTransaction):void;
   onUpdate():void;
 }
@@ -64,8 +65,8 @@ export class CodeEditorController {
   private revealTarget:number|null=null;
   private listeners=new Set<()=>void>();
   private readonly configuration=new Compartment();
-  private analysis:{source:string;value:AuthorAnalysis}|null=null;
-  private pendingAnalysis:{value:AuthorAnalysis|null;source:string;diagnostics:readonly Diagnostic[]}|null=null;
+  private analysis:{model:SourceCoordinates;value:AuthorAnalysis}|null=null;
+  private pendingAnalysis:{value:AuthorAnalysis|null;model:SourceCoordinates;diagnostics:readonly Diagnostic[]}|null=null;
   private analysisTimer:ReturnType<typeof setTimeout>|null=null;
   private readonly coordinates:StateField<SourceCoordinates>;
   private assistance:ReturnType<typeof createSourceAssistance>|null;
@@ -141,7 +142,7 @@ export class CodeEditorController {
       foldService.of((state, start, end) => {
         const model = state.field(this.coordinates);
         const analysis = this.analysis;
-        if (!this.options.authoring || analysis?.source !== model.source) return null;
+        if (!this.options.authoring || analysis?.model !== model) return null;
         const macro = analysis.value.macros?.find(item => {
           const from = model.toView(item.bodyRange.start);
           return from >= start && from <= end;
@@ -152,7 +153,7 @@ export class CodeEditorController {
         return state.doc.lineAt(from).number < state.doc.lineAt(to).number ? {from, to} : null;
       }),
       EditorView.updateListener.of(update=>this.updated(update)),
-      EditorView.domEventHandlers({keydown:event=>{if(event.key!=='Escape'&&event.key!=='Tab')this.escapeTab=false;return false;},focus:()=>{this.emit();return false;},blur:()=>{this.escapeTab=false;this.emit();return false;},compositionstart:()=>{this.composingSession=true;this.escapeTab=false;return false;},compositionend:()=>{
+      EditorView.domEventHandlers({keydown:event=>{if(event.key!=='Escape'&&event.key!=='Tab')this.escapeTab=false;return false;},focus:()=>{this.emit();return false;},blur:()=>{this.escapeTab=false;this.emit();return false;},compositionstart:()=>{this.composingSession=true;this.escapeTab=false;this.assistance?.cancel();this.emit();return false;},compositionend:()=>{
         // The view may flush pending DOM changes in its own microtask, so apply
         // the deferred host value after it has settled the document.
         this.composingSession=false;
@@ -162,7 +163,8 @@ export class CodeEditorController {
           this.analysisTimer=null;
           if(this.disposed)return;
           const pending=this.pendingAnalysis;
-          if(pending)this.setAnalysis(pending.value,pending.source,pending.diagnostics);
+          this.pendingAnalysis=null;
+          if(pending&&pending.model===this.model)this.setAnalysis(pending.value,pending.model.source,pending.diagnostics);
         },0);
         return false;
       }}),
@@ -201,7 +203,7 @@ export class CodeEditorController {
     return createSourceAssistance({
       locale:this.options.locale,compileOptions:this.options.compileOptions,
       coordinates:state=>state.field(this.coordinates),
-      analysis:source=>this.analysis?.source===source?this.analysis.value:undefined,
+      analysis:source=>this.analysis?.model===this.model&&this.source===source?this.analysis.value:undefined,
     });
   }
   get model(){return this.view.state.field(this.coordinates);}
@@ -214,6 +216,10 @@ export class CodeEditorController {
     if(this.disposed||this.suppressed)return;
     const previous=update.startState.field(this.coordinates),next=update.state.field(this.coordinates);
     if(previous.source!==next.source){
+      this.pendingAnalysis=null;
+      // An IME commit belongs to the outgoing document. The host has already
+      // selected a new one and must never receive this text under the new key.
+      if(this.pendingExternal?.reset)return;
       const baseRevision=this.revision++;
       const changes=update.transactions.some(tr=>tr.effects.some(e=>e.is(rawSource)))?difference(previous.source,next.source):(()=>{
         const normalized:SourceChange[]=[];update.changes.iterChanges((from,to,_a,_b,insert)=>normalized.push({from,to,insert:insert.toString()}));return previous.apply(normalized).changes;
@@ -229,22 +235,29 @@ export class CodeEditorController {
   setOptions(options:ControllerOptions){
     const authoringChanged=this.options.authoring!==options.authoring||this.options.authoringOptionsKey!==options.authoringOptionsKey||
       (options.authoringOptionsKey===undefined&&this.options.compileOptions!==options.compileOptions);
+    const generationChanged=this.options.documentKey!==options.documentKey||this.options.sourceRevision!==options.sourceRevision;
     const assistanceChanged=authoringChanged||this.options.locale!==options.locale;
     const changed=assistanceChanged||this.options.readOnly!==options.readOnly||this.options.disabled!==options.disabled||this.options.label!==options.label||this.options.placeholder!==options.placeholder||this.options.id!==options.id;
     const locked=options.readOnly||options.disabled;
     this.options=options;
-    if(!changed||this.disposed)return;
+    if(this.disposed)return;
+    if(authoringChanged||generationChanged){
+      this.pendingAnalysis=null;
+      this.analysis=null;
+      if(!this.composing&&diagnosticCount(this.view.state))this.view.dispatch(setDiagnostics(this.view.state,[]));
+    }
+    if(!changed)return;
     if(assistanceChanged||locked)closeCompletion(this.view);
     if(assistanceChanged){
       this.assistance?.dismissHelp(this.view);
       this.assistance?.destroy();
       this.assistance=this.createAssistance();
     }
-    if(authoringChanged){this.analysis=null;this.pendingAnalysis=null;}
     this.view.dispatch({effects:[this.configuration.reconfigure(this.config()),...(authoringChanged?[analysisChanged.of(null)]:[])]});
   }
   setExternal(value:string,reset=false){
     if(this.disposed)return;
+    if(reset){this.assistance?.reset();this.pendingAnalysis=null;}
     if(this.composingSession||this.view.compositionStarted){
       // The latest host snapshot wins; a document switch stays a reset.
       this.pendingExternal={value,reset:reset||this.pendingExternal?.reset===true};
@@ -255,7 +268,7 @@ export class CodeEditorController {
     this.applyExternal(value,reset);
   }
   private applyExternal(value:string,reset:boolean){
-    this.analysis=null;
+    this.analysis=null;this.pendingAnalysis=null;
     if(!reset&&this.applyStreaming(value)){this.emit();return;}
     this.seed=new SourceCoordinates(value);this.suppressed=true;
     try{this.view.setState(this.createState());this.view.dispatch(setDiagnostics(this.view.state,[]));this.view.scrollDOM.scrollTop=0;}finally{this.suppressed=false;}
@@ -287,14 +300,15 @@ export class CodeEditorController {
     if(!this.flushExternal())this.emit();
   }
   edit(edit:EditorEdit){
-    if(this.options.disabled||this.options.readOnly||this.disposed)return;
+    if(this.options.disabled||this.options.readOnly||this.disposed||this.composing||this.pendingExternal?.reset)return;
     const next=new SourceCoordinates(edit.value),changes=difference(this.model.text,next.text);
     this.view.dispatch({changes:changes.length?changes:undefined,effects:rawSource.of(edit.value),selection:EditorSelection.single(next.toView(edit.selection.start),next.toView(edit.selection.end)),annotations:[programmatic.of(true),isolateHistory.of('full')]});
     this.view.focus();
   }
   focus(selection?:SourceSelection){
-    if(this.disposed||this.options.disabled)return;
+    if(this.disposed||this.options.disabled||this.pendingExternal?.reset||this.composing)return;
     if(selection){
+      if(!isSourceRange(this.source,selection))return;
       const start=this.model.toView(selection.start),end=this.model.toView(selection.end);
       this.revealTarget=start;
       this.view.dispatch({selection:EditorSelection.single(start,end),effects:EditorView.scrollIntoView(start,{y:'center'})});
@@ -316,14 +330,14 @@ export class CodeEditorController {
   undo(){if(!this.options.disabled&&!this.options.readOnly)undo(this.view);}
   redo(){if(!this.options.disabled&&!this.options.readOnly)redo(this.view);}
   setAnalysis(value:AuthorAnalysis|null,source:string,diagnostics:readonly Diagnostic[]=[]){
-    if(this.disposed)return;
+    if(this.disposed||source!==this.source||this.pendingExternal?.reset)return;
     // Firefox starts a multiline composition by deleting the selection. Do not
     // redraw decorations while its native replacement is still being inserted.
-    if(this.view.compositionStarted||this.analysisTimer!==null){this.pendingAnalysis={value,source,diagnostics};return;}
+    if(this.composing||this.analysisTimer!==null){this.pendingAnalysis={value,model:this.model,diagnostics};return;}
     this.pendingAnalysis=null;
-    this.analysis=value&&source===this.source?{source,value}:null;
     const model=this.model;
-    const lint = source === model.source ? diagnostics.map(diagnostic => ({
+    this.analysis=value?{model,value}:null;
+    const lint = diagnostics.filter(diagnostic=>isSourceRange(source,diagnostic.range)).map(diagnostic => ({
       from: model.toView(diagnostic.range.start),
       to: model.toView(diagnostic.range.end),
       severity: diagnostic.severity,
@@ -353,7 +367,7 @@ export class CodeEditorController {
         }
         return content;
       },
-    })) : [];
+    }));
     this.view.dispatch({effects:analysisChanged.of(null)});
     this.view.dispatch(setDiagnostics(this.view.state,lint));
   }
@@ -362,7 +376,7 @@ export class CodeEditorController {
     // Results trail each edit by a Worker round trip. A missing or stale
     // analysis keeps the mapped decorations instead of blanking the source
     // until the next result arrives.
-    if(!analysis||analysis.source!==model.source)return null;
+    if(!analysis||analysis.model!==model)return null;
     const tokens=analysis.value.tokens,ranges=[];
     for(const visible of view.visibleRanges){
       const from=model.toSource(visible.from),to=model.toSource(visible.to);let low=0,high=tokens.length;

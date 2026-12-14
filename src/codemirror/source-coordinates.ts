@@ -1,5 +1,17 @@
 export interface SourceChange {from:number;to:number;insert:string}
 
+/** A diagnostic, jump or fix must map to the same raw span after CM's LF conversion. */
+export function isSourceRange(source:string,range:{start:number;end:number}):boolean{
+  const boundary=(at:number)=>{
+    if(!Number.isSafeInteger(at)||at<0||at>source.length)return false;
+    if(at===0||at===source.length)return true;
+    const before=source.charCodeAt(at-1),after=source.charCodeAt(at);
+    return !(before===13&&after===10)
+      && !(before>=0xd800&&before<=0xdbff&&after>=0xdc00&&after<=0xdfff);
+  };
+  return !!range&&range.start<=range.end&&boundary(range.start)&&boundary(range.end);
+}
+
 /** CM6 uses LF internally; public ranges always address untouched raw source. */
 export class SourceCoordinates {
   readonly text:string;

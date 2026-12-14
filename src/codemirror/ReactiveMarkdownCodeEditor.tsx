@@ -1,6 +1,6 @@
 import {forwardRef,useEffect,useId,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {LocalCompileScheduler,localCompileOptionsKey} from 'reactive-md';
-import type {AuthorAnalysis} from 'reactive-md';
+import type {AuthorAnalysis,Diagnostic} from 'reactive-md';
 import type {EditorSurface} from '../contracts/surface';
 import type {EditorEdit,EditorSelection,EditorViewMode} from '../contracts/types';
 import {EDITOR_CHROME_COPY} from '../localization/editor-i18n';
@@ -26,19 +26,26 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   const copy=EDITOR_CHROME_COPY[locale];
   const frame=useRef<HTMLDivElement>(null),host=useRef<HTMLDivElement>(null),controller=useRef<CodeEditorController|null>(null);
   const latest=useRef(props);latest.current=props;
-  const [source,setSource]=useState(value),sourceRef=useRef(source);sourceRef.current=source;
+  // Returning to identical text (undo, ABA or switching documents) is still
+  // a new revision. Retire the previous one before React batches the update.
+  const [snapshot,setSnapshot]=useState({source:value}),live=useRef(snapshot);
+  const {source}=snapshot;
+  const updateSource=(source:string)=>{live.current={source};setSnapshot(live.current);};
   const [status,setStatus]=useState({undo:false,redo:false,composing:false});
   const statusRef=useRef(status);
   const [internalView,setInternalView]=useState<EditorViewMode>(defaultViewMode);
-  const [workerAnalysis,setWorkerAnalysis]=useState<(EditorAuthorAnalysis & { owner: object })|null>(null);
+  const [workerAnalysis,setWorkerAnalysis]=useState<(EditorAuthorAnalysis & {
+    owner:object; snapshot:typeof snapshot; diagnostics:readonly Diagnostic[];
+  })|null>(null);
   const scheduler=useRef<LocalCompileScheduler|null>(null);
+  const scheduled=useRef<typeof snapshot|null>(null);
   const optionsKey=localCompileOptionsKey(props.compileOptions),keyRef=useRef(optionsKey);keyRef.current=optionsKey;
   const previous=useRef({value,documentKey:props.documentKey});
   // Pending acknowledgements retain inverse edits, not a full document per key.
   const acknowledgements=useRef<SourceChange[][]>([]);
   const surfaceListeners=useRef(new Set<()=>void>());
   const surface=useMemo<EditorSurface>(()=>({
-    read:()=>controller.current?.surface.read()??{value:sourceRef.current,selection:{start:0,end:0}},
+    read:()=>controller.current?.surface.read()??{value:live.current.source,selection:{start:0,end:0}},
     element:()=>controller.current?.surface.element()??null,
     subscribe(listener){surfaceListeners.current.add(listener);return()=>{surfaceListeners.current.delete(listener);};},
     listenKeyDown(listener){return controller.current?.surface.listenKeyDown(listener)??(()=>{});},
@@ -46,8 +53,9 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   const config=():ControllerOptions=>({value:latest.current.value,readOnly:latest.current.readOnly??false,disabled:latest.current.disabled??false,
     label:latest.current.ariaLabel??EDITOR_CHROME_COPY[latest.current.locale??'en'].sourceLabel,locale:latest.current.locale??'en',
     placeholder:latest.current.placeholder,id,authoring,compileOptions:latest.current.compileOptions,authoringOptionsKey:optionsKey,
+    documentKey:latest.current.documentKey,sourceRevision:latest.current.sourceRevision,
     onChange(next,transaction){
-      sourceRef.current=next;setSource(next);
+      updateSource(next);
       let delta=0;
       acknowledgements.current.push(transaction.changes.map(change=>{
         const from=change.from+delta;delta+=change.insert.length-(change.to-change.from);
@@ -74,7 +82,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
     const reset=before.documentKey!==props.documentKey;
     if(!reset&&before.value===value)return;
     if(!reset){
-      let candidate=controller.current?.source??sourceRef.current;
+      let candidate=controller.current?.source??live.current.source;
       if(candidate===value){acknowledgements.current=[];return;}
       for(let index=acknowledgements.current.length-1;index>=0;index--){
         const pieces:string[]=[];let cursor=0;
@@ -84,14 +92,14 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
       }
     }
     acknowledgements.current=[];
-    controller.current?.setExternal(value,reset);sourceRef.current=value;setSource(value);
+    controller.current?.setExternal(value,reset);updateSource(value);
   },[value,props.documentKey]);
   const privateAnalysis=authoring&&props.analysis===undefined;
   // The same text and options can appear in another document or in the
   // newly selected backend. Retire the previous envelope at render time.
   const analysisOwner=useMemo(()=>({}),[privateAnalysis,optionsKey,props.createAnalysisWorker,
     props.analysisBackend,props.documentKey,props.observer]);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!privateAnalysis)return;
     const worker=new LocalCompileScheduler({
       backend:props.analysisBackend,
@@ -102,31 +110,47 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
       observer: latest.current.observer,
       onResult(outcome){
         const key=localCompileOptionsKey(outcome.options);
-        if(outcome.source===sourceRef.current&&key===keyRef.current)setWorkerAnalysis({owner:analysisOwner,source:outcome.source,optionsKey:key,analysis:outcome.analysis??EMPTY});
+        if(scheduled.current===live.current&&outcome.source===live.current.source&&key===keyRef.current){
+          setWorkerAnalysis({owner:analysisOwner,snapshot:live.current,source:outcome.source,optionsKey:key,
+            analysis:outcome.analysis??EMPTY,diagnostics:outcome.result.diagnostics});
+        }
       },
     });
-    scheduler.current=worker;worker.schedule(sourceRef.current,latest.current.compileOptions);
-    return()=>{scheduler.current=null;worker.dispose();};
+    scheduler.current=worker;
+    return()=>{scheduler.current=null;scheduled.current=null;worker.dispose();};
   },[privateAnalysis,analysisOwner]);
-  useEffect(()=>{scheduler.current?.schedule(source,latest.current.compileOptions);},[source]);
-  const envelope=props.analysis===undefined
-    ? (workerAnalysis?.owner===analysisOwner?workerAnalysis:null)
-    : props.analysis;
-  const analysisCurrent=Boolean(authoring&&envelope?.source===source&&envelope.optionsKey===optionsKey);
+  useLayoutEffect(()=>{
+    const worker=scheduler.current;
+    if(!worker||snapshot!==live.current||snapshot===scheduled.current)return;
+    if(scheduled.current?.source===source)worker.cancel();
+    scheduled.current=snapshot;
+    worker.schedule(source,latest.current.compileOptions);
+  },[snapshot,analysisOwner]);
+  const own=workerAnalysis?.owner===analysisOwner&&workerAnalysis.snapshot===snapshot?workerAnalysis:null;
+  const envelope=props.analysis===undefined?own:props.analysis;
+  const generationMatches=privateAnalysis||!!envelope&&(
+    props.sourceRevision===undefined&&envelope.revision===undefined
+      ? envelope.documentKey===undefined||envelope.documentKey===props.documentKey
+      : Number.isSafeInteger(props.sourceRevision)&&props.sourceRevision===envelope.revision&&props.documentKey===envelope.documentKey
+  );
+  const analysisCurrent=Boolean(authoring&&generationMatches&&envelope?.source===source&&envelope.optionsKey===optionsKey);
   const analysis=analysisCurrent&&envelope?envelope.analysis:EMPTY;
+  const diagnostics=props.diagnostics??own?.diagnostics??analysis.diagnostics;
   useEffect(()=>{
     const view=controller.current;
-    if(!view)return;
+    if(!view||snapshot!==live.current||status.composing)return;
     // An edit outruns its analysis by a Worker round trip; keep the mapped
     // decorations until the matching result replaces them.
     if(authoring&&!analysisCurrent)return;
-    view.setAnalysis(analysis,source,props.diagnostics);
-  },[analysis,analysisCurrent,source,props.diagnostics,props.documentKey,optionsKey,authoring]);
-  const applyEdit=(edit:EditorEdit)=>controller.current?.edit(edit);
-  const locate=(selection:EditorSelection)=>controller.current?.focus(selection);
+    view.setAnalysis(analysis,source,diagnostics);
+  },[analysis,analysisCurrent,snapshot,diagnostics,props.documentKey,props.sourceRevision,optionsKey,authoring,status.composing]);
+  const current=()=>live.current===snapshot&&props.documentKey===latest.current.documentKey
+    &&props.sourceRevision===latest.current.sourceRevision&&optionsKey===keyRef.current;
+  const applyEdit=(edit:EditorEdit)=>{if(current())controller.current?.edit(edit);};
+  const locate=(selection:EditorSelection)=>{if(current())controller.current?.focus(selection);};
   useImperativeHandle(ref,()=>({
-    focus:selection=>controller.current?.focus(selection),selectRange:locate,
-    getSelection:()=>controller.current?.selection()??{start:0,end:0},getSource:()=>controller.current?.source??sourceRef.current,
+    focus:selection=>controller.current?.focus(selection),selectRange:selection=>controller.current?.focus(selection),
+    getSelection:()=>controller.current?.selection()??{start:0,end:0},getSource:()=>controller.current?.source??live.current.source,
     getEditorElement:()=>controller.current?.view.contentDOM??null,
     getVisibleRanges:()=>{const view=controller.current;return view?view.view.visibleRanges.map(range=>({start:view.model.toSource(range.from),end:view.model.toSource(range.to)})):[];},
     insertText(text){const view=controller.current;if(!view)return;const selection=view.selection(),next=view.source.slice(0,selection.start)+text+view.source.slice(selection.end),at=selection.start+text.length;view.edit({value:next,selection:{start:at,end:at}});},
@@ -153,7 +177,8 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
       </div>
       <EditorViewBar source={source} mode={currentView} onModeChange={changeView} sourceId={`${id}-source`} previewId={`${id}-preview`} hasPreview={hasPreview} allowSplit={allowSplit} toolbar={toolbar&&!locked}/>
     </div>
-    {authoring?<div hidden={currentView==='preview'}><AuthoringPanel source={source} analysis={analysis} bindingDocument={props.document??null}
-      compileOptions={props.compileOptions} editorSurface={surface} pageSize={50} onEdit={applyEdit} onLocate={locate} disabled={locked}/></div>:null}
+    {authoring?<div hidden={currentView==='preview'}><AuthoringPanel key={props.documentKey} source={source} analysis={analysis}
+      bindingDocument={props.document?.source===source?props.document:null}
+      compileOptions={props.compileOptions} editorSurface={surface} pageSize={50} onEdit={applyEdit} onLocate={locate} disabled={locked||status.composing}/></div>:null}
   </div></EditorLocaleProvider>;
 });

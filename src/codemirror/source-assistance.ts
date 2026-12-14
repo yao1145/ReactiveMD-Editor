@@ -5,7 +5,7 @@ import {activateHover, closeHoverTooltip, hoverTooltip, keymap, type EditorView}
 import {createLocalAuthoringLookup, type AuthorAnalysis, type LocalCompileOptions, type LocalTagAuthoring} from 'reactive-md/authoring';
 import type {EditorLocale} from '../contracts/types';
 import {AUTHORING_COPY} from '../localization/source-authoring-copy';
-import type {SourceCoordinates} from './source-coordinates';
+import {isSourceRange,type SourceCoordinates} from './source-coordinates';
 import {completionWorkerThreshold,createCompletionQuery} from './completion-query';
 
 interface AssistanceOptions {
@@ -15,9 +15,9 @@ interface AssistanceOptions {
   analysis(source: string): AuthorAnalysis | undefined;
 }
 
-function applyText(text: string, suffix: string): Completion['apply'] {
+function applyText(text: string, suffix: string, current: (view:EditorView)=>boolean): Completion['apply'] {
   return (view, completion, from, to) => {
-    if (view.state.readOnly || view.compositionStarted) return;
+    if (view.state.readOnly || view.compositionStarted || !current(view)) return;
     const end = view.state.sliceDoc(to, to + suffix.length) === suffix ? to + suffix.length : to;
     const insert = text.replace(/\r\n|\r/g, '\n');
     view.dispatch({
@@ -115,6 +115,9 @@ export function createSourceAssistance(options: AssistanceOptions) {
   let lookup: ReturnType<typeof createLocalAuthoringLookup> | undefined;
   let currentTheme: string | undefined;
   const query = createCompletionQuery();
+  let generation = 0;
+  const cancel = () => { generation++; query.cancel(); };
+  const reset = () => { generation++; query.destroy(); };
   const components = (theme?: string) => {
     if (!lookup || theme !== currentTheme) {
       lookup = createLocalAuthoringLookup(compileOptions, locale, theme);
@@ -126,6 +129,9 @@ export function createSourceAssistance(options: AssistanceOptions) {
   function suggestions(state: EditorState, pos: number, explicit: boolean, scope?: QueryScope): CompletionResult | null | Promise<CompletionResult | null> {
     if (state.readOnly || state.selection.ranges.length !== 1 || !state.selection.main.empty) return null;
     const model = coordinates(state);
+    const requestGeneration = generation;
+    const current = (view:EditorView) => generation === requestGeneration && coordinates(view.state) === model;
+    const stale = () => generation !== requestGeneration || scope?.aborted;
     const offset = model.toSource(pos);
     const {source} = model;
     const line = state.doc.lineAt(pos);
@@ -144,12 +150,12 @@ export function createSourceAssistance(options: AssistanceOptions) {
           const completions = tags.filter(tag => names.has(tag.name)).map(tag => ({
             label: tag.name,
             detail: tag.title === tag.name ? undefined : tag.title,
-            apply: applyText(tag.insertText.replace(/\n/g, `\n${indent}`), ''),
+            apply: applyText(tag.insertText.replace(/\n/g, `\n${indent}`), '', current),
           }));
           return completions.length ? {from, options: completions} : null;
         };
         return active instanceof Promise
-          ? active.then(items => scope?.aborted ? null : build(items) ?? regular())
+          ? active.then(items => stale() ? null : build(items) ?? regular())
           : build(active) ?? regular();
       }
     }
@@ -159,7 +165,10 @@ export function createSourceAssistance(options: AssistanceOptions) {
       if (!explicit && !nearAuthoringSyntax(source.slice(Math.max(0, offset - 512), offset))) return null;
       const result = query.run(source, offset, compileOptions, scope);
       const build = (all: Awaited<typeof result>): CompletionResult | null => {
-        const items = all.filter(item => item.insertText !== source.slice(item.range.start, offset));
+        if (stale()) return null;
+        const items = all.filter(item => isSourceRange(source, item.range)
+          && item.range.start <= offset && item.range.end >= offset
+          && item.insertText !== source.slice(item.range.start, offset));
         if (!items.length) return null;
         return {
           from: model.toView(items[0].range.start),
@@ -167,7 +176,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
             const completion: Completion = {
               label: item.label,
               detail: copy.kinds[item.kind],
-              apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end))),
+              apply: applyText(item.insertText, model.text.slice(pos, model.toView(item.range.end)), current),
             };
             if (item.kind === 'attribute') {
               // Macro parameters and output bindings have no schema kind.
@@ -225,7 +234,7 @@ export function createSourceAssistance(options: AssistanceOptions) {
 
   return {
     extension: [completion, completionKeys, hover],
-    destroy: query.destroy,
+    cancel, reset, destroy: reset,
     accept(view: EditorView) {
       if (view.compositionStarted || view.state.readOnly) return false;
       if (acceptCompletion(view)) return true;

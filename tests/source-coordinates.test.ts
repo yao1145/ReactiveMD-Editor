@@ -1,7 +1,19 @@
 import {expect,it} from 'vitest';
-import {SourceCoordinates} from '../src/codemirror/source-coordinates';
+import {isSourceRange, SourceCoordinates} from '../src/codemirror/source-coordinates';
 
 const BOM = String.fromCharCode(0xfeff);
+
+it('preflights raw UTF-16 before mapping a jump, fix or diagnostic to CM',()=>{
+  const source='中文🧾\r\nx';
+  expect(isSourceRange(source,{start:2,end:4})).toBe(true);
+  expect(isSourceRange(source,{start:6,end:7})).toBe(true);
+  expect(isSourceRange(source,{start:7,end:7})).toBe(true);
+  for(const invalid of [-1,0.5,NaN,3,5,8,Infinity]){
+    expect(isSourceRange(source,{start:invalid,end:7})).toBe(false);
+    expect(isSourceRange(source,{start:0,end:invalid})).toBe(false);
+  }
+  expect(isSourceRange(source,{start:6,end:4})).toBe(false);
+});
 
 it.each(['','text','a\nb','a\r\nb','a\rb',BOM+'😀\r\nx\ny\rz'])('maps original UTF16 positions for %j',source=>{
   const map=new SourceCoordinates(source);

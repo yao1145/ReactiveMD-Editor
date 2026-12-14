@@ -7,14 +7,18 @@
  *  - replacing the observer replaces the scheduler without cross-talk;
  *  - a disposed scheduler drops late Worker results.
  */
-import {act} from 'react';
+import {act,createRef} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import type {Diagnostic} from 'reactive-md';
+import {localCompileOptionsKey,type Diagnostic} from 'reactive-md';
+import {analyzeLocalSource} from 'reactive-md/authoring';
+import type {EditorAuthorAnalysis,ReactiveMarkdownCodeEditorHandle} from '../src';
 import type {LocalObserver,LocalTraceEvent} from 'reactive-md/observability';
 import {ReactiveMarkdownCodeEditor} from '../src/codemirror/ReactiveMarkdownCodeEditor';
 
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+Range.prototype.getClientRects=()=>[] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect=()=>new DOMRect();
 
 const SOURCE='# Title\n\nBody';
 
@@ -104,6 +108,58 @@ async function complete(worker:FakeWorker,diagnostics:Diagnostic[]){
 }
 
 describe('analysis observer boundary',()=>{
+  it('admits shared results only for the active host revision and document, even with identical text',async()=>{
+    const host=document.createElement('div');
+    document.body.append(host);hosts.push(host);
+    const root=createRoot(host);roots.push(root);
+    const source='前缀🧾\r\n\r\n<number bind="price" initial="200">\r\n\r\n{{ price }}';
+    const envelope={analysis:analyzeLocalSource(source),source,optionsKey:localCompileOptionsKey()};
+    const ref=createRef<ReactiveMarkdownCodeEditorHandle>();
+    const render=(documentKey:string,revision:number,analysis:EditorAuthorAnalysis|null)=>act(async()=>{
+      root.render(<ReactiveMarkdownCodeEditor ref={ref} value={source} documentKey={documentKey}
+        sourceRevision={revision} analysis={analysis} diagnostics={[issue('Host')]} onChange={()=>{}}/>);
+    });
+    const current={...envelope,revision:3,documentKey:'A'};
+    const markers=()=>host.querySelectorAll('.cm-lint-marker-error').length;
+    const locations=()=>host.querySelectorAll('[data-binding-location]');
+    await render('A',3,current);
+    expect(locations()).toHaveLength(2);
+    expect(markers()).toBeGreaterThan(0);
+    const stale=locations()[1] as HTMLButtonElement;
+    for(const [key,revision,result] of [
+      ['A',4,current],['B',3,current],['A',5,envelope],['A',6,null],
+    ] as const){
+      await render(key,revision,result);
+      expect(locations()).toHaveLength(0);
+      expect(markers()).toBe(0);
+      stale.click();
+      expect(ref.current!.getSelection()).toEqual({start:0,end:0});
+    }
+    await render('B',7,{...envelope,revision:7,documentKey:'B'});
+    expect(locations()).toHaveLength(2);
+    await act(async()=>{(locations()[1] as HTMLButtonElement).click();});
+    expect(ref.current!.getSelection()).toEqual(envelope.analysis.bindings[0].references[0]);
+  });
+
+  it('retires a pending private response when an edit and undo are batched in the same turn',async()=>{
+    const worker=fakeWorker();
+    const host=document.createElement('div');
+    document.body.append(host);hosts.push(host);
+    const root=createRoot(host);roots.push(root);
+    const ref=createRef<ReactiveMarkdownCodeEditorHandle>();
+    const received=recordObserver();
+    await act(async()=>root.render(<ReactiveMarkdownCodeEditor ref={ref} value={SOURCE} onChange={()=>{}}
+      observer={received} createAnalysisWorker={()=>worker as unknown as Worker}/>));
+    await vi.waitFor(()=>expect(lastRequest(worker)).toBeDefined());
+    const first=lastRequest(worker)!;
+    await act(async()=>{ref.current!.insertText('x');ref.current!.undo();});
+    expect(ref.current!.getSource()).toBe(SOURCE);
+    await act(async()=>worker.onmessage?.({data:{id:first.id,ok:true,result:{ok:false,diagnostics:[issue('Late')]}}}));
+    expect(received.diagnostics).toEqual([]);
+    await vi.waitFor(()=>expect(lastRequest(worker)?.id).not.toBe(first.id));
+    await complete(worker,[issue('Current')]);
+    expect(received.diagnostics.map(d=>d.message)).toEqual(['Current']);
+  });
   it('replaces the private worker on backend changes and yields to host analysis',async()=>{
     const workers: { url: string; worker: FakeWorker }[] = [];
     vi.stubGlobal('Worker', class {

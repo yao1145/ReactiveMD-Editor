@@ -45,6 +45,56 @@ function key(controller:CodeEditorController, value:string){
 }
 
 describe('CodeEditorController',()=>{
+  it('drops stale IME results across an identical-text reset and never emits the outgoing commit',async()=>{
+    const source='中文🧾\r\n{{ missing }}';
+    const {controller,transactions}=create(source);
+    const ime=(type:string)=>controller.view.contentDOM.dispatchEvent(new CompositionEvent(type,{bubbles:true}));
+    const issue={code:'local.test',message:'old',severity:'error' as const,range:{start:9,end:16},line:2,column:4};
+    ime('compositionstart');
+    controller.setAnalysis(null,source,[issue]);
+    controller.setExternal(source,true);
+    typeAtEnd(controller,'中');
+    controller.focus({start:2,end:4});
+    ime('compositionend');
+    await vi.waitFor(()=>expect(controller.composing).toBe(false));
+    await vi.waitFor(()=>expect(controller.source).toBe(source));
+    expect(transactions).toHaveLength(0);
+    expect(controller.selection()).toEqual({start:0,end:0});
+    const write=vi.fn();
+    forEachDiagnostic(controller.view.state,write);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('ignores wrong-source diagnostics and non-addressable raw ranges instead of clamping them',()=>{
+    const source='中🧾\r\ntext';
+    const {controller}=create(source);
+    const issue={code:'local.test',message:'new',severity:'error' as const,range:{start:5,end:9},line:2,column:1};
+    controller.setAnalysis(null,source,[issue,...[2,4,10,-1].map(start=>({...issue,range:{start,end:9}}))]);
+    controller.setAnalysis(null,'older',[{...issue,message:'old'}]);
+    const messages:string[]=[];
+    forEachDiagnostic(controller.view.state,d=>messages.push(d.message));
+    expect(messages).toEqual(['new']);
+    controller.focus(issue.range);
+    controller.focus({start:2,end:3});
+    expect(controller.selection()).toEqual(issue.range);
+  });
+
+  it('invalidates a picked completion on undo and identical-text document replacement',async()=>{
+    const {controller}=create('<pl');
+    controller.view.dispatch({selection:{anchor:3}});
+    startCompletion(controller.view);
+    await vi.waitFor(()=>expect(completionStatus(controller.view.state)).toBe('active'));
+    const match=currentCompletions(controller.view.state)[0];
+    if(typeof match.apply!=='function')throw new Error('Expected a unique tag command');
+    typeAtEnd(controller,'x');
+    controller.undo();
+    match.apply(controller.view,match,1,3);
+    expect(controller.source).toBe('<pl');
+    controller.setExternal('<pl',true);
+    match.apply(controller.view,match,1,3);
+    expect(controller.source).toBe('<pl');
+    expect(controller.canUndo).toBe(false);
+  });
   it('folds an analyzed macro body without including its opening or closing tags', () => {
     const source = [
       '<!-- reactive-md: local-draft-4 + macros -->', '<macro name="room">',
