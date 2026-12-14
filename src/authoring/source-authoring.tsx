@@ -1,7 +1,7 @@
 import type { AuthorAnalysis, AuthorCompletion } from '../contracts/authoring';
 export type { AuthorAnalysis, AuthorBinding, AuthorCompletion, AuthorToken } from '../contracts/authoring';
 import { AUTHORING_COPY } from '../localization/source-authoring-copy';
-import { bindingAtOffset, clamp, mapOffsetAcrossSources, mapOffsetThroughEdits } from './source-selection';
+import { bindingAtOffset, clamp, isSourceRange, mapOffsetAcrossSources, mapOffsetThroughEdits } from './source-selection';
 /**
  * Authoring aids layered on the source editor.
  *
@@ -55,6 +55,8 @@ function isComposingEvent(event: { isComposing?: boolean; keyCode?: number }): b
 
 export interface AuthoringPanelProps {
   source: string;
+  /** Changes even when an undo or a new host generation restores the same text. */
+  completionOwner: object;
   analysis: AuthorAnalysis;
   diagnostics?: readonly Diagnostic[];
   /** Latest successful document, used for binding value types. */
@@ -72,6 +74,7 @@ export interface AuthoringPanelProps {
 
 export function AuthoringPanel({
   source,
+  completionOwner,
   analysis,
   diagnostics = analysis.diagnostics,
   bindingDocument,
@@ -100,7 +103,8 @@ export function AuthoringPanel({
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [completionOpen, setCompletionOpen] = useState(false);
+  const [openedFor, setOpenedFor] = useState<object | null>(null);
+  const completionOpen = !disabled && openedFor === completionOwner;
   const [completionItems, setCompletionItems] = useState<AuthorCompletion[]>([]);
   const [completionIndex, setCompletionIndex] = useState(0);
   // Keyboard handling reads these through refs so a fast key sequence never
@@ -122,8 +126,8 @@ export function AuthoringPanel({
   }, [inputSurface]);
 
   useEffect(() => {
-    if (completionOpenRef.current) setCompletionOpen(false);
-  }, [source]);
+    if (openedFor && !completionOpen) setOpenedFor(null);
+  }, [openedFor, completionOpen]);
 
   useEffect(() => {
     setStatus(null);
@@ -143,6 +147,7 @@ export function AuthoringPanel({
   }, [signature?.call, size]);
   const activeFunction = analysis.functions?.find(fn => fn.name === selectedFunction) ?? analysis.functions?.[0];
   const issues = useMemo(() => diagnostics.flatMap(diagnostic => {
+    if (!isSourceRange(source, diagnostic.range)) return [];
     const fix = localQuickFixForDiagnostic(source, analysis, diagnostic);
     return fix || localSignatureAt(analysis, diagnostic.range.start) ? [{diagnostic,fix}] : [];
   }), [analysis,diagnostics,source]);
@@ -174,28 +179,29 @@ export function AuthoringPanel({
 
   const openCompletions = useCallback(() => {
     if (disabled) return;
-    const at = clamp(inputSurface.read().selection.start, 0, source.length);
+    const live = inputSurface.read();
+    if (live.value !== source) return;
+    const at = clamp(live.selection.start, 0, source.length);
     let items: AuthorCompletion[] = [];
     try {
       items = completeLocalSource(source, at, compileOptions) ?? [];
     } catch {
       items = [];
     }
-    setCompletionItems(items);
+    setCompletionItems(items.filter(item => isSourceRange(source, item.range)));
     setCompletionIndex(0);
-    setCompletionOpen(true);
+    setOpenedFor(completionOwner);
     setStatus(null);
-  }, [compileOptions, disabled, inputSurface, source]);
+  }, [compileOptions, completionOwner, disabled, inputSurface, source]);
 
   const applyCompletion = useCallback((item: AuthorCompletion) => {
-    if (disabled) return;
-    const start = clamp(item.range.start, 0, source.length);
-    const end = clamp(item.range.end, start, source.length);
+    if (!completionOpen || inputSurface.read().value !== source || !isSourceRange(source, item.range)) return;
+    const { start, end } = item.range;
     const value = source.slice(0, start) + item.insertText + source.slice(end);
     const caretOffset = start + (item.cursorOffset ?? item.insertText.length);
-    setCompletionOpen(false);
+    setOpenedFor(null);
     onEdit({ value, selection: { start: caretOffset, end: caretOffset } });
-  }, [disabled, onEdit, source]);
+  }, [completionOpen, inputSurface, onEdit, source]);
 
   // Completion keys are handled before the editor's editing shortcuts. They
   // are consumed only while the list is open, so Tab, IME composition and
@@ -204,7 +210,7 @@ export function AuthoringPanel({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isComposingEvent(event)) return;
       if (disabled) {
-        if (completionOpenRef.current) setCompletionOpen(false);
+        if (completionOpenRef.current) setOpenedFor(null);
         return;
       }
       const key = event.key;
@@ -225,13 +231,13 @@ export function AuthoringPanel({
         event.stopPropagation();
         const item = completionItemsRef.current[completionIndexRef.current];
         if (item) applyCompletion(item);
-        else setCompletionOpen(false);
+        else setOpenedFor(null);
         return;
       }
       if (key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        setCompletionOpen(false);
+        setOpenedFor(null);
       }
     };
     return inputSurface.listenKeyDown(handleKeyDown);
@@ -240,10 +246,10 @@ export function AuthoringPanel({
   useEffect(() => {
     if (!completionOpen) return;
     const closeOutside = (event: PointerEvent) => {
-      if (!panelRef.current?.contains(event.target as Node)) setCompletionOpen(false);
+      if (!panelRef.current?.contains(event.target as Node)) setOpenedFor(null);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isComposingEvent(event)) setCompletionOpen(false);
+      if (event.key === 'Escape' && !isComposingEvent(event)) setOpenedFor(null);
     };
     document.addEventListener('pointerdown', closeOutside, true);
     document.addEventListener('keydown', closeOnEscape, true);

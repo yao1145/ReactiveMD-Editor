@@ -9,10 +9,12 @@ import {localCompileOptionsKey} from 'reactive-md';
 import {analyzeLocalSource} from 'reactive-md/authoring';
 import {negotiateLocalDocumentExpressions,LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2} from 'reactive-md/sdk';
 import {ReactiveMarkdownEditor,type ReactiveMarkdownEditorHandle,type EditorTransaction} from '../src';
+import {CodeEditorController} from '../src/codemirror/controller';
 
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
 Range.prototype.getClientRects=()=>[] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect=()=>new DOMRect();
+HTMLElement.prototype.scrollIntoView=()=>{};
 
 const compileOptions={
   documentExpressions:negotiateLocalDocumentExpressions({
@@ -32,12 +34,12 @@ function mount(){
   const ref=createRef<ReactiveMarkdownEditorHandle>();
   const transactions:EditorTransaction[]=[];
   let revision=0;
-  const render=async(source:string,documentKey='A',locale:'en'|'zh'='en')=>{
+  const render=async(source:string,documentKey='A',locale:'en'|'zh'='en',pending=false)=>{
     const analysis=analyzeLocalSource(source,compileOptions);
     const envelope={source,optionsKey:localCompileOptionsKey(compileOptions),analysis,documentKey,revision:++revision};
     await act(async()=>root.render(<ReactiveMarkdownEditor ref={ref} locale={locale} value={source} onChange={()=>{}}
       onTransaction={tr=>transactions.push(tr)} compileOptions={compileOptions} documentKey={documentKey}
-      sourceRevision={revision} analysis={envelope} diagnostics={analysis.diagnostics}/>));
+      sourceRevision={revision} analysis={pending?null:envelope} diagnostics={analysis.diagnostics}/>));
     return EditorView.findFromDOM(ref.current!.getEditorElement()!)!;
   };
   return {host,ref,transactions,render};
@@ -70,6 +72,48 @@ describe('CodeMirror document function authoring',()=>{
     expect(locations).toHaveLength(2);
     await act(async()=>locations[0].click());
     expect(ref.current!.getSelection()).toEqual({start:source.indexOf('discount'),end:source.indexOf('discount')+8});
+  });
+
+  it('retires signature help, panel items and queued CM completions on a text-identical revision',async()=>{
+    const {host,ref,render,transactions}=mount();
+    const source=prefix+'{{ discount(price, ra';
+    const view=await render(source);
+    await act(async()=>ref.current!.focus({start:source.length,end:source.length}));
+    await vi.waitFor(()=>expect(host.querySelector('.rmd-function-signature strong')?.textContent).toBe('rate: number'));
+    await act(async()=>host.querySelector<HTMLButtonElement>('[data-authoring-action="suggest"]')!.click());
+    expect(host.querySelector('.authoring-completion-label')?.textContent).toBe('rate');
+    await act(async()=>{startCompletion(view);});
+    const completion=await vi.waitFor(()=>{
+      const item=currentCompletions(view.state).find(c=>c.label==='rate');
+      expect(item?.apply).toBeTypeOf('function');
+      return item!;
+    });
+    const end=view.state.doc.length;
+    await render(source,'A','en',true);
+    expect(host.querySelector('.authoring-completion')).toBeNull();
+    await vi.waitFor(()=>expect(host.querySelector('.rmd-function-signature')).toBeNull());
+    await act(async()=>{if(typeof completion.apply==='function')completion.apply(view,completion,end-2,end);});
+    expect(ref.current!.getSource()).toBe(source);
+    expect(transactions).toHaveLength(0);
+    await render(source);
+    await vi.waitFor(()=>expect(host.querySelector('.rmd-function-signature strong')?.textContent).toBe('rate: number'));
+  });
+
+  it('does not finish a deferred scroll after the host has selected another revision',async()=>{
+    const {ref,render}=mount();
+    const source=prefix+'{{ discount(price, rate) }}';
+    const view=await render(source);
+    const measurements=vi.spyOn(view,'requestMeasure');
+    const start=source.lastIndexOf('rate');
+    await act(async()=>ref.current!.selectRange({start,end:start+4}));
+    const scroll=measurements.mock.calls.map(([request])=>request).find(item=>item?.key instanceof CodeEditorController);
+    measurements.mockRestore();
+    expect(scroll?.write).toBeTypeOf('function');
+    await render(source,'A','en',true);
+    view.scrollDOM.scrollTop=10;
+    expect(scroll!.read(view)).toBeNull();
+    scroll!.write!(55,view);
+    expect(view.scrollDOM.scrollTop).toBe(10);
   });
 
   it('offers an exact diagnostic jump and a single undoable repair in the panel and CM lint menu',async()=>{

@@ -1,6 +1,18 @@
 import type { SourceRange } from 'reactive-md';
 import type { AuthorBinding } from '../contracts/authoring';
 
+/** A diagnostic, jump or fix must map to the same raw span after CM's LF conversion. */
+export function isSourceRange(source: string, range: SourceRange): boolean {
+  const boundary = (at: number) => {
+    if (!Number.isSafeInteger(at) || at < 0 || at > source.length) return false;
+    if (at === 0 || at === source.length) return true;
+    const before = source.charCodeAt(at - 1), after = source.charCodeAt(at);
+    return !(before === 13 && after === 10)
+      && !(before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff);
+  };
+  return !!range && range.start <= range.end && boundary(range.start) && boundary(range.end);
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }

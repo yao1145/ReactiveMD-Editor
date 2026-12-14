@@ -5,6 +5,7 @@ import {
 import { localQuickFixForDiagnostic } from './language-services';
 import type { EditorEdit, EditorLocale } from '../contracts/types';
 import { AUTHORING_COPY } from '../localization/source-authoring-copy';
+import { isSourceRange } from './source-selection';
 
 export function quickFixLabel(locale:EditorLocale, fix:AuthorQuickFix) {
   return AUTHORING_COPY[locale].fixes[fix.kind] + (fix.text ? ': ' + fix.text.replace(/^,\s*/, '') : '');
@@ -15,7 +16,9 @@ export function quickFixLabel(locale:EditorLocale, fix:AuthorQuickFix) {
 export function verifiedQuickFix(
   source:string, options:LocalCompileOptions|undefined, diagnostic:Diagnostic, proposed:AuthorQuickFix,
 ):EditorEdit|undefined {
-  const current = analyzeLocalSource(source, options);
+  if (!isSourceRange(source, diagnostic.range) || !isSourceRange(source, proposed.range)) return;
+  // Verification is local; it must not emit a duplicate host diagnostic.
+  const current = analyzeLocalSource(source, options?.observer ? { ...options, observer: undefined } : options);
   const issue = current.diagnostics.find(item => item.code === diagnostic.code
     && item.range.start === diagnostic.range.start && item.range.end === diagnostic.range.end);
   if (!issue) return;

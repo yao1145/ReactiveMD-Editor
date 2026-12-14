@@ -59,6 +59,7 @@ export class CodeEditorController {
   private options:ControllerOptions;
   private seed:SourceCoordinates;
   private revision=0;
+  private optionsRevision=0;
   private disposed=false;
   private suppressed=false;
   private composingSession=false;
@@ -239,6 +240,11 @@ export class CodeEditorController {
     const authoringChanged=this.options.authoring!==options.authoring||this.options.authoringOptionsKey!==options.authoringOptionsKey||
       (options.authoringOptionsKey===undefined&&this.options.compileOptions!==options.compileOptions);
     const generationChanged=this.options.documentKey!==options.documentKey||this.options.sourceRevision!==options.sourceRevision;
+    // A host can advance the generation without changing the text (e.g.
+    // restoring an identical snapshot). There is no CM document transaction
+    // in that case to invalidate a pending completion or dismiss signature help.
+    const revisionOnly=generationChanged&&this.optionsRevision===this.revision;
+    this.optionsRevision=this.revision;
     const assistanceChanged=authoringChanged||this.options.locale!==options.locale;
     const changed=assistanceChanged||this.options.readOnly!==options.readOnly||this.options.disabled!==options.disabled||this.options.label!==options.label||this.options.placeholder!==options.placeholder||this.options.id!==options.id;
     const locked=options.readOnly||options.disabled;
@@ -247,6 +253,13 @@ export class CodeEditorController {
     if(authoringChanged||generationChanged){
       this.pendingAnalysis=null;
       this.analysis=null;
+      if(revisionOnly){
+        this.assistance?.cancel();
+        if(!this.composing){
+          closeCompletion(this.view);
+          this.assistance?.dismissHelp(this.view);
+        }
+      }
       if(!this.composing&&diagnosticCount(this.view.state))this.view.dispatch(setDiagnostics(this.view.state,[]));
     }
     if(!changed)return;
@@ -308,16 +321,20 @@ export class CodeEditorController {
     this.view.dispatch({changes:changes.length?changes:undefined,effects:rawSource.of(edit.value),selection:EditorSelection.single(next.toView(edit.selection.start),next.toView(edit.selection.end)),annotations:[programmatic.of(true),isolateHistory.of('full')]});
     this.view.focus();
   }
-  focus(selection?:SourceSelection){
+  focus(selection?:SourceSelection,revealPanelTarget=false){
     if(this.disposed||this.options.disabled||this.pendingExternal?.reset||this.composing)return;
     if(selection){
       if(!isSourceRange(this.source,selection))return;
-      const start=this.model.toView(selection.start),end=this.model.toView(selection.end);
+      const model=this.model,{documentKey,sourceRevision}=this.options;
+      const current=()=>!this.disposed&&this.model===model&&this.options.documentKey===documentKey
+        &&this.options.sourceRevision===sourceRevision&&!this.pendingExternal?.reset;
+      const start=model.toView(selection.start),end=model.toView(selection.end);
       this.revealTarget=start;
       this.view.dispatch({selection:EditorSelection.single(start,end),effects:EditorView.scrollIntoView(start,{y:'center'})});
       this.view.requestMeasure({
         key:this,
         read:view=>{
+          if(!current())return null;
           const range=view.state.selection.main;
           if(range.anchor!==start||range.head!==end)return null;
           const caret=view.coordsAtPos(start),scroller=view.scrollDOM;
@@ -325,10 +342,14 @@ export class CodeEditorController {
           const bounds=scroller.getBoundingClientRect();
           return scroller.scrollTop+((caret.top+caret.bottom)/2-(bounds.top+scroller.clientTop+scroller.clientHeight/2));
         },
-        write:(top,view)=>{if(top!==null)view.scrollDOM.scrollTop=top;},
+        write:(top,view)=>{if(top!==null&&current())view.scrollDOM.scrollTop=top;},
       });
     }
     this.view.focus();
+    // A user may have scrolled below the editor to reach the references or
+    // diagnostics panel. Reveal the frame for those explicit jumps only.
+    // Toolbar edits and imperative focus must preserve the host's scroll.
+    if(revealPanelTarget&&selection)this.view.dom.scrollIntoView?.({block:'nearest',inline:'nearest'});
   }
   undo(){if(!this.options.disabled&&!this.options.readOnly)undo(this.view);}
   redo(){if(!this.options.disabled&&!this.options.readOnly)redo(this.view);}

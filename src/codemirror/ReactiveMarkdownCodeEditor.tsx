@@ -99,6 +99,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   // newly selected backend. Retire the previous envelope at render time.
   const analysisOwner=useMemo(()=>({}),[privateAnalysis,optionsKey,props.createAnalysisWorker,
     props.analysisBackend,props.documentKey,props.observer]);
+  const completionOwner=useMemo(()=>({}),[snapshot,props.sourceRevision,analysisOwner]);
   useLayoutEffect(()=>{
     if(!privateAnalysis)return;
     const worker=new LocalCompileScheduler({
@@ -147,7 +148,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
   const current=()=>live.current===snapshot&&props.documentKey===latest.current.documentKey
     &&props.sourceRevision===latest.current.sourceRevision&&optionsKey===keyRef.current;
   const applyEdit=(edit:EditorEdit)=>{if(current())controller.current?.edit(edit);};
-  const locate=(selection:EditorSelection)=>{if(current())controller.current?.focus(selection);};
+  const locate=(selection:EditorSelection)=>{if(current())controller.current?.focus(selection,true);};
   useImperativeHandle(ref,()=>({
     focus:selection=>controller.current?.focus(selection),selectRange:selection=>controller.current?.focus(selection),
     getSelection:()=>controller.current?.selection()??{start:0,end:0},getSource:()=>controller.current?.source??live.current.source,
@@ -177,7 +178,7 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
       </div>
       <EditorViewBar source={source} mode={currentView} onModeChange={changeView} sourceId={`${id}-source`} previewId={`${id}-preview`} hasPreview={hasPreview} allowSplit={allowSplit} toolbar={toolbar&&!locked}/>
     </div>
-    {authoring?<div hidden={currentView==='preview'}><AuthoringPanel key={props.documentKey} source={source} analysis={analysis}
+    {authoring?<div hidden={currentView==='preview'}><AuthoringPanel key={props.documentKey} source={source} analysis={analysis} completionOwner={completionOwner}
       diagnostics={analysisCurrent?diagnostics:undefined}
       bindingDocument={props.document?.source===source?props.document:null}
       compileOptions={props.compileOptions} editorSurface={surface} pageSize={50} onEdit={applyEdit} onLocate={locate} disabled={locked||status.composing}/></div>:null}
