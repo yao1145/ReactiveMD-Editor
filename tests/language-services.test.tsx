@@ -17,7 +17,7 @@ Range.prototype.getBoundingClientRect=()=>new DOMRect();
 HTMLElement.prototype.scrollIntoView=()=>{};
 
 const compileOptions={
-  documentExpressions:negotiateLocalDocumentExpressions({
+  documentExpressionsV2:negotiateLocalDocumentExpressions({
     target:'document',protocols:[LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2],sdkRange:'^0.7.0',
     functions:[{name:'discount',version:'1.0.0',result:'number',dependencies:[],
       parameters:[{name:'price',kind:'number'},{name:'rate',kind:'number'}],body:'price * (1 - rate / 100)'}],

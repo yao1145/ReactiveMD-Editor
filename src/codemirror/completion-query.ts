@@ -1,6 +1,6 @@
 ﻿import {completeLocalSource,type LocalCompileOptions} from 'reactive-md/authoring';
 
-type CompletionItems = ReturnType<typeof completeLocalSource>;
+type CompletionItems = import('../contracts/authoring').AuthorCompletion[];
 export interface CompletionRequest {
   id:number;
   source:string;
@@ -105,7 +105,7 @@ export function createCompletionQuery(makeWorker = () =>
   return {
     run(source:string,offset:number,options?:LocalCompileOptions,owner:object = {}):CompletionItems | Promise<CompletionItems> {
       cancel();
-      const sync = () => completeLocalSource(source,offset,options);
+      const sync = () => completeLocalSource(source,offset,options,{includeFunctions:true});
       if (source.length < completionWorkerThreshold || !ensureWorker()) return sync();
       return new Promise((resolve,reject) => {
         const snapshot = options && {...options,observer:undefined};

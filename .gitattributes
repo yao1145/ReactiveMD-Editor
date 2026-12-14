@@ -1,2 +1,6 @@
+# Pack identical text and CLI shebangs even on autocrlf checkouts.
+* text=auto eol=lf
+*.tgz -text
+*.wasm -text
 # Historical source digests must survive Windows checkouts unchanged.
 examples/conformance/history/** text eol=lf

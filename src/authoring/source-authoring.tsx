@@ -184,7 +184,7 @@ export function AuthoringPanel({
     const at = clamp(live.selection.start, 0, source.length);
     let items: AuthorCompletion[] = [];
     try {
-      items = completeLocalSource(source, at, compileOptions) ?? [];
+      items = completeLocalSource(source, at, compileOptions, { includeFunctions: true }) ?? [];
     } catch {
       items = [];
     }

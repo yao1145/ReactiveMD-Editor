@@ -5,7 +5,7 @@ globalThis.onmessage = ({data}:MessageEvent<CompletionRequest>) => {
   const {id,source,offset,options} = data;
   let items:CompletionResponse['items'];
   try {
-    items = completeLocalSource(source,offset,options);
+    items = completeLocalSource(source,offset,options,{includeFunctions:true});
   } catch {
     items = undefined;
   }
