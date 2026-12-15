@@ -247,11 +247,6 @@
     box-shadow var(--motion-fast) var(--ease-standard);
 }
 
-.reactive-md-editor .editor-frame:focus-within {
-  border-color: var(--focus);
-  box-shadow: var(--focus-ring);
-}
-
 .reactive-md-editor .editor-shell {
   position: relative;
   display: flex;
