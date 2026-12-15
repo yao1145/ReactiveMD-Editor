@@ -45,6 +45,57 @@ function key(controller:CodeEditorController, value:string){
 }
 
 describe('CodeEditorController',()=>{
+  it('publishes decorations and lint in one update and clears them on reset',()=>{
+    const source='<number bind="n" label="Value" initial="2">\n\n{{ n }}';
+    const analysis=analyzeLocalSource(source);
+    const issue={code:'local.test',message:'issue',severity:'error' as const,range:{start:1,end:7},line:1,column:2};
+    const {controller,transactions}=create(source);
+    const dispatch=vi.spyOn(controller.view,'dispatch');
+    controller.setAnalysis(analysis,source,[issue]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const messages:string[]=[];
+    forEachDiagnostic(controller.view.state,d=>messages.push(d.message));
+    expect(messages).toEqual(['issue']);
+    expect(controller.view.contentDOM.querySelector('.author-token-binding')).not.toBeNull();
+    dispatch.mockClear();
+    controller.setAnalysis(analysis,source,[]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    controller.setAnalysis(analysis,source,[issue]);
+    controller.setExternal('New document',true);
+    const stale=vi.fn();
+    forEachDiagnostic(controller.view.state,stale);
+    expect(stale).not.toHaveBeenCalled();
+    expect(controller.view.contentDOM.querySelector('.author-token-binding')).toBeNull();
+    expect(transactions).toEqual([]);
+  });
+
+  it('constructs a complete editor before inserting it into the host shadow root',()=>{
+    const host=document.createElement('div');
+    document.body.append(host);
+    const shadow=host.attachShadow({mode:'open'});
+    const parent=document.createElement('div');
+    shadow.append(parent);
+    const added:string[]=[];
+    const append=parent.appendChild.bind(parent);
+    vi.spyOn(parent,'appendChild').mockImplementation(node=>{
+      if(node instanceof HTMLElement&&node.querySelector('.cm-content'))added.push(node.textContent??'');
+      return append(node);
+    });
+    const controller=new CodeEditorController(parent,{
+      value:'# Ready',readOnly:false,disabled:false,label:'Source',locale:'en',onChange(){},onUpdate(){},
+    });
+    controllers.push(controller);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toContain('# Ready');
+    expect(controller.view.root).toBe(shadow);
+    expect(parent.firstElementChild).toBe(controller.view.dom);
+    expect(shadow.querySelector('style')).not.toBeNull();
+    typeAtEnd(controller,'!');
+    expect(controller.source).toBe('# Ready!');
+    controller.undo();
+    expect(controller.source).toBe('# Ready');
+  });
+
   it('drops stale IME results across an identical-text reset and never emits the outgoing commit',async()=>{
     const source='中文🧾\r\n{{ missing }}';
     const {controller,transactions}=create(source);

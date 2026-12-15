@@ -2,8 +2,18 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as authoring from 'reactive-md/authoring';
 import { EditorToolbar } from '../src/components/editor-toolbar';
 import type { EditorSurface } from '../src/contracts/surface';
+
+vi.mock(import('reactive-md/authoring'), async importOriginal => {
+  const engine = await importOriginal();
+  return {
+    ...engine,
+    createLocalComponentCatalogForOptions: vi.fn(engine.createLocalComponentCatalogForOptions),
+    localComponentCatalogKey: vi.fn(engine.localComponentCatalogKey),
+  };
+});
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -15,6 +25,7 @@ afterEach(() => {
   root = null;
   host?.remove();
   host = null;
+  vi.clearAllMocks();
 });
 
 describe('native component picker', () => {
@@ -29,6 +40,7 @@ describe('native component picker', () => {
       listenKeyDown: () => () => {},
     };
     const onEdit = vi.fn();
+    const { createLocalComponentCatalogForOptions: build, localComponentCatalogKey: identify } = authoring;
 
     act(() => root?.render(
       <EditorToolbar
@@ -41,7 +53,11 @@ describe('native component picker', () => {
       />,
     ));
 
+    // An editor import must not validate insertion templates before any menu is used.
+    expect(identify).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
     act(() => host?.querySelector<HTMLButtonElement>('[data-toolbar-id="components"]')?.click());
+    expect(build).toHaveBeenCalledTimes(1);
     expect(host?.querySelector('[role="dialog"][aria-label="Insert native component"]')).not.toBeNull();
     expect(host?.querySelectorAll('[role="menuitem"].editor-toolbar-native-item').length).toBeGreaterThan(0);
 
@@ -62,6 +78,7 @@ describe('native component picker', () => {
     act(() => host?.querySelector<HTMLButtonElement>('[data-toolbar-id="components"]')?.click());
     act(() => host?.querySelector<HTMLButtonElement>('[data-toolbar-id="components"]')?.click());
     expect(host?.querySelector<HTMLInputElement>('.editor-toolbar-search-input')?.value).toBe('');
+    expect(build).toHaveBeenCalledTimes(1);
     const first = host?.querySelector<HTMLButtonElement>('.editor-toolbar-native-item');
     expect(first).not.toBeNull();
     act(() => first?.click());

@@ -59,10 +59,18 @@ export function NativeComponentPicker({
   const copy = EDITOR_TOOLBAR_COPY[locale];
   const [query, setQuery] = useState('');
   const [ancestors, setAncestors] = useState<readonly string[]>([]);
-  const compileKey = localCompileOptionsKey(compileOptions);
+  // Building the catalog validates insertion templates. Leave that work
+  // off the editor's mount path, but reuse it when the menu is reopened.
+  const [opened, setOpened] = useState(false);
+  const active = open || opened;
+  const compileKey = active ? localCompileOptionsKey(compileOptions) : null;
   // Catalog identity also includes authoring copy, outside the semantic key.
-  const optionsKey = useMemo(() => localComponentCatalogKey(compileOptions, locale), [compileOptions, locale, compileKey]);
+  const optionsKey = useMemo(
+    () => active ? localComponentCatalogKey(compileOptions, locale) : null,
+    [active, compileOptions, locale, compileKey],
+  );
   const catalog = useMemo(() => {
+    if (optionsKey === null) return [];
     try {
       return createLocalComponentCatalogForOptions(compileOptions, locale);
     } catch {
@@ -80,6 +88,7 @@ export function NativeComponentPicker({
 
   useEffect(() => {
     if (!open) return;
+    setOpened(true);
     const { value, selection } = editorSurface.read();
     setAncestors(localCatalogAncestors(value, selection.start, compileOptions));
   }, [open, editorSurface, compileOptions]);

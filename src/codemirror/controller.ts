@@ -184,8 +184,13 @@ export class CodeEditorController {
         '.cm-textfield, .cm-button':{background:'var(--surface)',color:'var(--ink)',borderColor:'var(--line)'},
       }),
     ];
-    this.view=new EditorView({parent,state:this.createState()});
-    this.view.dispatch(setDiagnostics(this.view.state,[]));
+    // CodeMirror reads the selection, styles and font state as it starts.
+    // Build its subtree off the live grid, then mount it once before the
+    // first scheduled measure. Keep the host's style and selection root.
+    const tree=parent.getRootNode();
+    const root=tree.nodeType===11&&'host' in tree?tree as ShadowRoot:parent.ownerDocument;
+    this.view=new EditorView({root,state:this.createState()});
+    parent.appendChild(this.view.dom);
     this.surface={
       read:()=>({value:this.model.source,selection:this.selection()}),element:()=>this.disposed?null:this.view.contentDOM,
       subscribe:listener=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};},
@@ -287,7 +292,7 @@ export class CodeEditorController {
     this.analysis=null;this.pendingAnalysis=null;
     if(!reset&&this.applyStreaming(value)){this.emit();return;}
     this.seed=new SourceCoordinates(value);this.suppressed=true;
-    try{this.view.setState(this.createState());this.view.dispatch(setDiagnostics(this.view.state,[]));this.view.scrollDOM.scrollTop=0;}finally{this.suppressed=false;}
+    try{this.view.setState(this.createState());this.view.scrollDOM.scrollTop=0;}finally{this.suppressed=false;}
     this.emit();
   }
   /** Applies a related snapshot in place so selection, history, and scroll survive. */
@@ -407,8 +412,11 @@ export class CodeEditorController {
         return content;
       },
     }));
-    this.view.dispatch({effects:analysisChanged.of(null)});
-    this.view.dispatch(setDiagnostics(this.view.state,lint));
+    // Both effects describe the same source. Install the lint field lazily:
+    // an empty initial report does not need a second view reconfiguration.
+    const refresh={effects:analysisChanged.of(null)};
+    if(lint.length||diagnosticCount(this.view.state))this.view.dispatch(refresh,setDiagnostics(this.view.state,lint));
+    else this.view.dispatch(refresh);
   }
   private decorations(view:EditorView):DecorationSet|null{
     const model=view.state.field(this.coordinates),analysis=this.analysis;
