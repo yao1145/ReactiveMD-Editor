@@ -2,6 +2,10 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.4.1
+
+Requires `reactive-md@^0.11.2` and builds the analysis Worker from engine 0.11.2. Native component pickers defer inactive work, and editor updates avoid scanning a component catalog until one is relevant. This release includes the P4 function signatures and authoring actions; see the [engine migration guide](https://github.com/yao1145/ReactiveMD/blob/main/docs/releases/release-0.11.2-en.md).
+
 ## 0.4.0 (2026-12-13)
 
 The analysis Worker prefers the Rust/Wasm compiler V3 front end and keeps an

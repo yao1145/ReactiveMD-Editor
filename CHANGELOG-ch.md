@@ -2,6 +2,10 @@
 
 **中文** · [English](CHANGELOG.md)
 
+## 0.4.1
+
+要求 `reactive-md@^0.11.2`，并使用引擎 0.11.2 构建分析 Worker。延后未打开的原生组件选择器工作，避免编辑更新不必要地扫描组件目录。本版包含 P4 函数签名提示与作者操作，详见[引擎升级说明](https://github.com/yao1145/ReactiveMD/blob/main/docs/releases/release-0.11.2-ch.md)。
+
 ## 0.4.0（2026-12-13）
 
 分析 Worker 优先使用 Rust/Wasm 编译器 V3 前端，并保留显式的 JavaScript 回退。
