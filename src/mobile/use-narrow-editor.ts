@@ -13,8 +13,11 @@ export function useNarrowEditor(frame: RefObject<HTMLElement|null>, threshold=NA
     const element=frame.current;
     if(!element)return;
     const measure=()=>setNarrow(element.clientWidth<=threshold);
-    measure();
+    // CSS container queries already collapse a narrow split on first paint.
+    // The initial ResizeObserver delivery runs after layout, so constructing
+    // the editor does not have to synchronously measure an empty shell.
     if(typeof ResizeObserver==='undefined'){
+      measure();
       window.addEventListener('resize',measure);
       return()=>window.removeEventListener('resize',measure);
     }

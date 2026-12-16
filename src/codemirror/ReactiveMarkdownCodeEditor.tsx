@@ -71,6 +71,10 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
       for(const listener of surfaceListeners.current)listener();
     },
   });
+  const hasPreview=preview!==undefined&&preview!==null,requested=hasPreview?viewMode??internalView:'edit';
+  // Read the frame before attaching CodeMirror: measuring afterwards forces
+  // synchronous layout of the newly rendered source and its line gutters.
+  const {view:currentView,allowSplit}=useCompactView(frame,requested);
   useLayoutEffect(()=>{
     if(!host.current)return;
     const view=new CodeEditorController(host.current,config());controller.current=view;
@@ -157,9 +161,6 @@ export const ReactiveMarkdownCodeEditor=forwardRef<ReactiveMarkdownCodeEditorHan
     insertText(text){const view=controller.current;if(!view)return;const selection=view.selection(),next=view.source.slice(0,selection.start)+text+view.source.slice(selection.end),at=selection.start+text.length;view.edit({value:next,selection:{start:at,end:at}});},
     undo:()=>controller.current?.undo(),redo:()=>controller.current?.redo(),
   }),[]);
-  const hasPreview=preview!==undefined&&preview!==null,requested=hasPreview?viewMode??internalView:'edit';
-  // Narrow frames cannot show two columns, so the mobile layer withdraws split.
-  const {view:currentView,allowSplit}=useCompactView(frame,requested);
   const compactToolbar=useCompactToolbarChrome(locale);
   useLayoutEffect(()=>{if(currentView!=='preview')controller.current?.view.requestMeasure();},[currentView]);
   const changeView=(mode:EditorViewMode)=>{if(viewMode===undefined)setInternalView(mode);props.onViewModeChange?.(mode);};

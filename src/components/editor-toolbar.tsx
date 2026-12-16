@@ -14,6 +14,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useRef,
   useState,
@@ -366,14 +367,27 @@ export function EditorToolbar({
   }, []);
 
   useEffect(() => {
-    syncTabStop();
     window.addEventListener('resize', syncTabStop);
     return () => window.removeEventListener('resize', syncTabStop);
   }, [syncTabStop]);
 
-  useEffect(() => {
-    syncTabStop();
-  }, [openMenu, canUndo, canRedo, syncTabStop]);
+  // The initial tab stop (heading) is present in both toolbar variants.
+  // Resolve actual visibility in the first post-layout notification rather
+  // than measuring the whole page before CodeMirror has even attached.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') {
+      syncTabStop();
+      return;
+    }
+    const observer = new ResizeObserver(syncTabStop);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [syncTabStop]);
+
+  useLayoutEffect(() => {
+    if (tabStopId !== 'heading') syncTabStop();
+  }, [openMenu, canUndo, canRedo, tabStopId, syncTabStop]);
 
   const commitEdit = useCallback(
     (edit: EditorEdit) => {

@@ -15,7 +15,13 @@ export function EditorViewBar({ source, mode, onModeChange, sourceId, previewId,
 }) {
   const locale = useEditorLocale();
   const copy = EDITOR_CHROME_COPY[locale];
-  const count = useMemo(() => { let count = 0; for (const _character of source) count++; return count; }, [source]);
+  const count = useMemo(() => {
+    // A UTF-16 surrogate pair represents one code point. Keep lone halves.
+    const pairs = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
+    let length = source.length;
+    while (pairs.test(source)) length--;
+    return length;
+  }, [source]);
   return <div className="editor-status-bar" role="group" aria-label={copy.viewLabel}>
     <span className="editor-status-count">{copy.count(count.toLocaleString(locale))}</span>
     <span className="editor-status-hint">
