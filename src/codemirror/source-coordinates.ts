@@ -9,18 +9,24 @@ export class SourceCoordinates {
   private readonly rawEnds:number[]=[];
   private readonly viewEnds:number[]=[];
   constructor(readonly source:string,preferredLineBreak?:string){
-    const parts:string[]=[];let cursor=0,preferred='\n',seenBreak=false;
-    for(let at=0;at<source.length;at++){
-      if(source[at]==='\n'){if(!seenBreak){preferred='\n';seenBreak=true;}continue;}
-      if(source[at]!=='\r')continue;
+    const firstCR=source.indexOf('\r');
+    if(firstCR<0){
+      this.text=source;
+      this.preferredLineBreak=preferredLineBreak??'\n';
+      return;
+    }
+    const firstLF=preferredLineBreak===undefined?source.indexOf('\n'):-1;
+    const firstEnd=firstCR+(source[firstCR+1]==='\n'?2:1);
+    this.preferredLineBreak=preferredLineBreak??(firstLF>=0&&firstLF<firstCR?'\n':source.slice(firstCR,firstEnd));
+    // CM accepts the original LF document as-is. For other sources only
+    // CR/CRLF positions require work; native search skips the intervening prose.
+    const parts:string[]=[];let cursor=0;
+    for(let at=firstCR;at>=0;at=source.indexOf('\r',cursor)){
       const end=at+(source[at+1]==='\n'?2:1);
-      if(!seenBreak){preferred=source.slice(at,end);seenBreak=true;}
       parts.push(source.slice(cursor,at),'\n');cursor=end;
       if(end-at===2){this.rawEnds.push(end);this.viewEnds.push(end-this.rawEnds.length);}
-      at=end-1;
     }
-    if(parts.length){parts.push(source.slice(cursor));this.text=parts.join('');}else this.text=source;
-    this.preferredLineBreak=preferredLineBreak??preferred;
+    parts.push(source.slice(cursor));this.text=parts.join('');
   }
   private before(ends:readonly number[],at:number):number{
     let low=0,high=ends.length;

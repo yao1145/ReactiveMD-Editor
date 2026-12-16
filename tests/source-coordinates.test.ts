@@ -42,6 +42,17 @@ it.each([{changes:[{from:-1,to:1,insert:''}]},{changes:[{from:0,to:20,insert:''}
   {changes:[{from:1,to:3,insert:''},{from:2,to:3,insert:''}]}])('rejects invalid edits %j',({changes})=>{
   expect(()=>new SourceCoordinates('abcd').apply(changes)).toThrow();
 });
+it('handles long LF and mixed files without changing preferred line endings or raw ranges',()=>{
+  const body='中文 alphabet 😀 '.repeat(2500);
+  const source=body+'\n'+body+'\r\n'+body+'\r';
+  const mixed=new SourceCoordinates(source);
+  expect(mixed.text).toBe(body+'\n'+body+'\n'+body+'\n');
+  expect(mixed.preferredLineBreak).toBe('\n');
+  const secondBreak=body.length*2+1;
+  expect(mixed.toView(secondBreak+1)).toBe(secondBreak);
+  expect(mixed.toSource(secondBreak+1)).toBe(secondBreak+2);
+  expect(new SourceCoordinates(body+'\n','\r\n').preferredLineBreak).toBe('\r\n');
+});
 it('retains the preferred break after deleting the final newline',()=>{
   const original=new SourceCoordinates('a\r\nb');
   const next=new SourceCoordinates(original.apply([{from:1,to:2,insert:''}]).source,original.preferredLineBreak);
