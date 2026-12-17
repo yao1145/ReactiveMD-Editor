@@ -2,6 +2,10 @@
 
 **中文** · [English](CHANGELOG.md)
 
+## 0.4.2
+
+要求 `reactive-md@^0.11.3`，并使用引擎 0.11.3 构建分析 Worker。初始挂载在接入 CodeMirror 之前读取紧凑框架状态，把窄宽测量交给容器查询与 ResizeObserver；源码坐标构造在纯 LF 与 CR/CRLF 文档上跳过无关工作。
+
 ## 0.4.1
 
 要求 `reactive-md@^0.11.2`，并使用引擎 0.11.2 构建分析 Worker。延后未打开的原生组件选择器工作，避免编辑更新不必要地扫描组件目录。本版包含 P4 函数签名提示与作者操作，详见[引擎升级说明](https://github.com/yao1145/ReactiveMD/blob/main/docs/releases/release-0.11.2-ch.md)。
