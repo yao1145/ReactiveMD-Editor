@@ -49,7 +49,8 @@
     "build:types": "tsc -p tsconfig.build.json && node scripts/finalize-declarations.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test && npm run build && npm run test:package",
+    "check": "npm run typecheck && npm run check:docs && npm run test && npm run build && npm run test:package",
+    "check:docs": "node scripts/check-docs.mjs",
     "notices": "node scripts/generate-notices.mjs && node scripts/append-engine-notices.mjs",
     "prepack": "npm run build && npm run notices",
     "test:package": "node scripts/verify-package.mjs"
